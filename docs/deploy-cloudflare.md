@@ -1,0 +1,112 @@
+# Deploying to Cloudflare Workers
+
+The storefront runs as one Cloudflare Worker, **`rofoof`**, built by
+[OpenNext](https://opennext.js.org/cloudflare). It lives in the same Cloudflare
+account as the `rofoof.net` zone and the `rofoof-media` R2 bucket — that
+account ID is pinned in `wrangler.jsonc`, so Wrangler refuses to deploy while
+logged into any other account.
+
+Why it is built the way it is (cacheComponents off, no incremental cache, why
+not vinext) is in the "Hosting" section of `AGENTS.md`.
+
+## Where configuration lives
+
+| What | Where | When it is read |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_WHATSAPP_NUMBER`, `NEXT_PUBLIC_INSTAGRAM_URL` | `.env.production` (committed — public by design) | Build time; inlined into browser JS |
+| `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL` | `wrangler.jsonc` → `vars` | Runtime |
+| `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (+ optional `TELEGRAM_CHAT_ID`) | Worker secrets — `node scripts/push-worker-secrets.mjs` | Runtime |
+| Everything, for local dev | `.env.local` (gitignored) | `npm run dev` / `npm run preview` |
+
+`R2_API_TOKEN` and `R2_MANAGED_DEV_URL` in `.env.local` are not read by the
+app; they don't need to go anywhere.
+
+> A deploy **from a laptop** (`npm run deploy`) also bakes `.env.local` into the
+> Worker bundle as a fallback. Worker secrets always win over it, but routine
+> deploys should go through Workers Builds (below), which has no `.env.local`.
+
+## 1. First deploy (from this machine)
+
+```sh
+npx wrangler logout        # this machine is logged into a different account
+npx wrangler login         # log in with the account that owns rofoof.net
+npx wrangler whoami        # must list account 45e06236194cedb375138ace97dbb0cb
+
+npm run preview            # optional: the real Worker on http://localhost:8787
+npm run deploy             # build + create/update the Worker
+node scripts/push-worker-secrets.mjs
+```
+
+The deploy prints a `https://rofoof.<subdomain>.workers.dev` URL. Browsing the
+catalogue works there. Login redirects and artwork upload will not work on that
+hostname yet: Supabase Auth and the R2 bucket's CORS rule only allow
+`rofoof.net` / `www.rofoof.net`, which is fine, because step 2 moves those onto
+this Worker.
+
+## 2. Move rofoof.net onto the Worker
+
+In the Cloudflare dashboard, `rofoof.net` zone:
+
+1. **DNS → Records**: delete the records that point at Vercel (an `A` record on
+   `rofoof.net`, usually `76.76.21.21`, and a `CNAME` on `www`, usually
+   `cname.vercel-dns.com`). Custom domains can't be attached while they exist.
+2. **Workers & Pages → rofoof → Settings → Domains & Routes → Add → Custom
+   domain**: add `www.rofoof.net`, then `rofoof.net`. Cloudflare creates the
+   DNS records and certificates itself.
+3. **Rules → Redirect Rules → Create** (this used to be a Vercel domain
+   setting, and the site's canonical URL is `www`):
+   - When: hostname equals `rofoof.net`
+   - Then: dynamic redirect to `concat("https://www.rofoof.net", http.request.uri.path)`,
+     status **308**, preserve query string.
+
+Then check on the real domain: home and store load with photos, login (email
+and Google), a cart → checkout → WhatsApp hand-off, a custom-artwork upload,
+and that the order alert arrives in Telegram.
+
+Nothing else should need to change, because these name the domain rather than
+the host: the R2 bucket's CORS origins, the Telegram webhook
+(`https://www.rofoof.net/api/telegram/webhook`), and Supabase Auth's URL
+configuration. Do glance at **Supabase → Authentication → URL Configuration**:
+if the Site URL or a redirect URL is a `*.vercel.app` address, replace it with
+`https://www.rofoof.net`. If Telegram alerts don't arrive, call
+`getWebhookInfo` on the bot and look at `last_error_message`.
+
+## 3. Deploy on every push (Workers Builds)
+
+**Workers & Pages → rofoof → Settings → Build → Connect** the GitHub repo, then:
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Build command | `npx opennextjs-cloudflare build` |
+| Deploy command | `npx opennextjs-cloudflare deploy` |
+| Non-production branch deploy command | `npx opennextjs-cloudflare upload` |
+| Root directory | `/` |
+
+No build variables are needed: public config comes from `.env.production`,
+secrets are already on the Worker, and Node's version comes from
+`.node-version`.
+
+## 4. Retire Vercel
+
+Once the domain serves from Cloudflare: in the Vercel project, remove the
+`rofoof.net` / `www.rofoof.net` domains and disconnect the Git repository, so
+pushes stop building there and posting failing checks to GitHub.
+
+## Plan limits worth knowing
+
+- **Worker size**: the bundle is ~2.2 MiB gzipped (Workers Free allows 3 MiB,
+  Paid 10 MiB). `npx wrangler deploy --dry-run --outdir .wrangler/dry` prints
+  the current size.
+- **CPU time**: Workers Free allows 10 ms of CPU per request, and rendering a
+  Next.js page can exceed that. If pages fail with error **1102** ("Worker
+  exceeded resource limits"), move the account to Workers Paid ($5/month).
+
+## Adding a cache later
+
+Every page currently renders fresh against Supabase, which keeps the app's
+~100 `revalidateTag`/`revalidatePath` calls trivially correct. If load ever
+calls for caching, add all three of OpenNext's pieces together — R2
+incremental cache, D1 tag cache and Durable Object queue
+(https://opennext.js.org/cloudflare/caching). An incremental cache without the
+tag cache would serve stale prices after admin edits.

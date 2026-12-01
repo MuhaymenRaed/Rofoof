@@ -92,7 +92,8 @@ export async function POST(request: Request) {
   if (!chat) return NextResponse.json({ ok: true });
 
   const text = (msg?.text ?? "").trim().toLowerCase();
-  // Visible in Vercel → Deployments → Functions logs, so you can confirm the
+  // Visible in Cloudflare → Workers → rofoof → Logs (observability is on in
+  // wrangler.jsonc), so you can confirm the
   // update actually reaches this route (vs. a webhook/URL problem).
   console.log("[telegram webhook] update from", chat.id, "text:", text);
 
