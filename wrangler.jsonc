@@ -19,8 +19,34 @@
 	},
 	// Workers Logs — where console.error from the proxy, server actions and the
 	// Telegram webhook ends up (dashboard → Workers → rofoof → Logs).
+	//
+	// Set here, not in the dashboard: every deploy overwrites the dashboard
+	// with this block.
+	//
+	// Logs, traces and Issues draw on ONE account-wide ingestion allowance
+	// (Workers Free: 0.5 GB/day, shared with R2 access logs; traces count
+	// toward it from 2026-12-01). On Free, running out does not bill — it stops
+	// ingestion until 00:00 UTC, so logs go dark for the rest of that day.
+	// Traces are the bulk (every Supabase fetch is its own span); if the
+	// allowance runs out, lower traces.head_sampling_rate before touching logs.
+	//
+	// The dashboard's copy-paste snippet calls Issues `issue_detection`;
+	// Wrangler's schema only has `issues` (4.134+), so that is the key used.
 	"observability": {
-		"enabled": true
+		"logs": {
+			"enabled": true,
+			"head_sampling_rate": 1,
+			"invocation_logs": true,
+			"persist": true
+		},
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 1,
+			"persist": true
+		},
+		"issues": {
+			"enabled": true
+		}
 	},
 	// Non-secret runtime config. Secrets (SUPABASE_SERVICE_ROLE_KEY,
 	// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, R2_ACCESS_KEY_ID,
