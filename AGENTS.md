@@ -17,9 +17,11 @@ over something that needs the customer to understand what went wrong.
 
 # Images
 
-Vercel's image optimizer is **off** — it is metered, this shop ran the
-allowance out, and once it goes every `/_next/image` request answers 402 and
-the whole catalogue turns into broken thumbnails. We do not pay for a
+Next's built-in image optimizer is **off**. On Vercel it was metered, this
+shop ran the allowance out, and once it went every `/_next/image` request
+answered 402 and the whole catalogue turned into broken thumbnails. Its
+Cloudflare counterpart (an `IMAGES` binding → Cloudflare Images) is metered
+too, so `wrangler.jsonc` deliberately has none. We do not pay for a
 replacement and we do not proxy through a third party (another hop in front of
 photos is the last thing these shoppers need).
 
@@ -135,3 +137,32 @@ Write the frontend so it survives arriving first: send new RPC arguments
 conditionally, and fall back to the old column set when a `select` for new
 columns errors. A deploy must never depend on a migration that may not be
 applied yet.
+
+# Hosting: Cloudflare Workers (OpenNext)
+
+The app runs on Cloudflare Workers through `@opennextjs/cloudflare`, not on
+Vercel. `npm run build` is still the plain Next build; `npm run preview` runs
+the real Worker locally (workerd) and is the check that matters before a
+deploy — several things below pass `next build` and only break there. Setup,
+env vars and the domain cutover are in `docs/deploy-cloudflare.md`.
+
+- **`cacheComponents` is off, on purpose.** With it on, every page render
+  hangs on workerd and the shopper gets a 500 (opennextjs-cloudflare#1318).
+  Don't turn it back on without loading pages in `npm run preview`.
+- **vinext was rejected for this app**: it ignores `images.loaderFile` and
+  never builds a `srcset` from a custom loader, which silently breaks the
+  `-w<n>` ladder above.
+- **No incremental cache** (`open-next.config.ts`): every page renders fresh.
+  Adding an R2 incremental cache without a D1 tag cache would make every
+  `revalidateTag`/`revalidatePath` a no-op and serve stale prices.
+- **`@aws-sdk/client-s3` is in `transpilePackages`** — left external, the
+  Cloudflare build symlinks it, which fails on Windows with EPERM.
+- **`@opentelemetry/api` is pinned to 1.9.0.** supabase-js optionally
+  `import()`s it; 1.10 resolves that to an `.mjs` file Next's tracer never
+  copies and the Worker bundle fails to build.
+- **`proxy.ts` runs as Node middleware**, which OpenNext marks experimental.
+  It fails open by design (see the file), so a break there costs session
+  refresh, not the storefront.
+- **Secrets live in Worker secrets, never in `wrangler.jsonc`.** OpenNext also
+  bakes every `.env*` file it finds into the Worker at build time, so a deploy
+  from a laptop carries `.env.local` inside the bundle; CI deploys don't.

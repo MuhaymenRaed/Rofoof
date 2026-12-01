@@ -6,7 +6,8 @@ Commercial storefront for **rofoof.iq** — Iraqi-made stickers, brooches, 3D me
 
 - **Next.js 16** (App Router) + **React 19** + **TypeScript**
 - **Tailwind CSS v4** with a custom warm "bookshop" design system, dark mode via `next-themes`
-- **Supabase**: Postgres + Row-Level Security, Auth (email/password + Google OAuth), Storage, Realtime
+- **Supabase**: Postgres + Row-Level Security, Auth (email/password + Google OAuth), Realtime
+- **Cloudflare**: hosted on Workers via [OpenNext](https://opennext.js.org/cloudflare); media on R2, served from `media.rofoof.net`
 
 ## Features
 
@@ -36,5 +37,9 @@ Commercial storefront for **rofoof.iq** — Iraqi-made stickers, brooches, 3D me
 ## Scripts
 
 - `npm run dev` — start the dev server
-- `npm run build` — production build
+- `npm run build` — plain Next.js production build
 - `npm run lint` — ESLint
+- `npm run preview` — build for Cloudflare and run the real Worker locally (workerd) on http://localhost:8787
+- `npm run deploy` — build for Cloudflare and deploy to Workers
+
+Deployment setup (Workers Builds, env vars, secrets, domain cutover): [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md).

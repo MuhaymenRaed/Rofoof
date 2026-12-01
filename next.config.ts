@@ -15,16 +15,29 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  // Partial Prerendering: static shell served instantly, dynamic content
-  // streamed in. In Next 16 this is the `cacheComponents` flag (the old
-  // experimental.ppr / experimental_ppr were removed).
-  cacheComponents: true,
+  // OFF on Cloudflare Workers. Partial Prerendering (`cacheComponents`) hangs
+  // every page render on workerd with the current OpenNext adapter: the
+  // runtime cancels the request as "hung" and the shopper gets a 500 — even
+  // the 404 page. The fix is opennextjs/opennextjs-cloudflare#1318 (unmerged
+  // as of 2026-12-01). Nothing here uses `"use cache"`/`cacheLife`, so the
+  // only loss is the instant static shell; pages still stream through their
+  // Suspense boundaries. Re-enable once that fix ships, then re-run
+  // `npm run preview` and load a few pages before deploying.
+  cacheComponents: false,
   // Don't advertise the framework in responses.
   poweredByHeader: false,
+  // Bundle the R2 presigner's S3 client instead of leaving it external.
+  // Next externalizes @aws-sdk/client-s3 by default, and Turbopack then emits
+  // it as a hashed alias (`@aws-sdk/client-s3-<hash>`) that the Cloudflare
+  // build (OpenNext) has to recreate as a symlink — which Windows refuses
+  // without Developer Mode, failing `npm run deploy` locally with EPERM.
+  // Bundled, it is plain JS that runs on Workers like everything else.
+  transpilePackages: ["@aws-sdk/client-s3"],
   images: {
     // Our own optimizer, and it costs nothing.
     //
-    // Vercel's is metered, and this shop ran the allowance out: every
+    // Hosted optimizers are metered — Cloudflare Images on Workers, and
+    // Vercel's before that. This shop ran Vercel's allowance out: every
     // /_next/image request then answers 402 Payment Required and the whole
     // catalogue renders as broken thumbnails — a hard outage arriving without
     // warning. `unoptimized: true` was the emergency stop for that, but it also
@@ -36,7 +49,7 @@ const nextConfig: NextConfig = {
     // that maps the width next/image asks for onto a file we already generated
     // at upload time, so:
     //   - nothing is proxied through /_next/image — the meter is never touched,
-    //     on Vercel or anywhere else, and there is no quota left to exhaust;
+    //     on Cloudflare or anywhere else, and there is no quota left to exhaust;
     //   - `srcset` works again, so the browser picks the smallest adequate file
     //     and every existing `sizes` prop starts earning its keep.
     //

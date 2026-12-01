@@ -1,0 +1,6 @@
+# Cloudflare Workers static-asset headers (not served as a file).
+# https://developers.cloudflare.com/workers/static-assets/headers
+# Build output is content-hashed, so it can be cached forever. Everything else
+# in public/ (sw.js, icons) keeps the default must-revalidate.
+/_next/static/*
+  Cache-Control: public,max-age=31536000,immutable

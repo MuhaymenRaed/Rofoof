@@ -1,0 +1,40 @@
+// Cloudflare Workers config for the storefront, built by OpenNext
+// (`npm run deploy` / Workers Builds). See docs/deploy-cloudflare.md.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rofoof",
+	// The account that owns the rofoof.net zone and the rofoof-media R2 bucket.
+	// Pinned so a Wrangler session logged into a DIFFERENT account (this has
+	// happened) fails loudly instead of deploying the shop there.
+	"account_id": "45e06236194cedb375138ace97dbb0cb",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-11-29",
+	// nodejs_compat: Next.js, Supabase and the AWS SDK (R2 presigning) need
+	// Node built-ins. global_fetch_strictly_public: server-side fetch() to our
+	// own hostname goes out over the internet, not back into this Worker.
+	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	// Workers Logs — where console.error from the proxy, server actions and the
+	// Telegram webhook ends up (dashboard → Workers → rofoof → Logs).
+	"observability": {
+		"enabled": true
+	},
+	// Non-secret runtime config. Secrets (SUPABASE_SERVICE_ROLE_KEY,
+	// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, R2_ACCESS_KEY_ID,
+	// R2_SECRET_ACCESS_KEY) are NOT listed here — set them with
+	// `npx wrangler secret put <NAME>` or in the dashboard as encrypted vars.
+	"vars": {
+		"R2_ACCOUNT_ID": "45e06236194cedb375138ace97dbb0cb",
+		"R2_BUCKET": "rofoof-media",
+		"R2_PUBLIC_BASE_URL": "https://media.rofoof.net"
+	}
+	// No "images" binding on purpose: next.config.ts uses a custom loader, so
+	// nothing ever reaches /_next/image and Cloudflare Images is never billed.
+	//
+	// No incremental cache (R2/D1) yet: every page renders fresh, so price and
+	// stock edits show up immediately. See docs/deploy-cloudflare.md before
+	// adding one — revalidateTag/revalidatePath need a tag cache to work.
+}

@@ -8,7 +8,8 @@ import { variantUrlFor } from "@/lib/media";
  *
  * `next/image` calls this once per candidate width while building `srcset`,
  * and uses whatever URL comes back verbatim. Nothing is proxied through
- * `/_next/image`, so Vercel's metered optimizer is never touched: no quota to
+ * `/_next/image`, so no metered optimizer (Cloudflare Images now, Vercel's
+ * before) is ever touched: no quota to
  * exhaust, no 402 to take the catalogue down, and the same behaviour on any
  * host. The resizing already happened in the admin's browser at upload time
  * (`lib/webp.ts`); this only decides which of those stored files to point at.
