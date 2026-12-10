@@ -13,6 +13,13 @@
 	// Node built-ins. global_fetch_strictly_public: server-side fetch() to our
 	// own hostname goes out over the internet, not back into this Worker.
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	// esbuild's keep-names (Wrangler's default) wraps functions in a `__name()`
+	// helper. next-themes turns a function into the inline <script> that sets
+	// the theme before the first paint, so that helper went out in the HTML
+	// without its definition: "ReferenceError: __name is not defined", and every
+	// dark-mode shopper got a flash of the light theme on each page load.
+	// https://opennext.js.org/cloudflare/howtos/keep_names
+	"keep_names": false,
 	"assets": {
 		"directory": ".open-next/assets",
 		"binding": "ASSETS"
