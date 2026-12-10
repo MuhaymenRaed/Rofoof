@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "@/components/providers/store-provider";
 import { DashboardTabs } from "@/components/dashboard/dashboard-tabs";
 import { AnnouncementEditor } from "@/components/dashboard/announcement-editor";
+import { SeasonQuickSwitch } from "@/components/dashboard/season-controls";
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const { t, lang } = useStore();
@@ -35,7 +36,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </h1>
           <p className="mt-1.5 ps-4 text-xs text-ink-3">{today}</p>
         </div>
-        <AnnouncementEditor />
+        {/* The season's on/off is one tap from every dashboard page. */}
+        <div className="flex w-full flex-col gap-2 lg:w-auto lg:flex-row lg:items-stretch">
+          <SeasonQuickSwitch />
+          <AnnouncementEditor />
+        </div>
       </div>
 
       <DashboardTabs />

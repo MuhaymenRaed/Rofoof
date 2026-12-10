@@ -52,6 +52,28 @@ export function cheapestVolumePrice(tiers: VolumeTier[]): number | null {
 }
 
 /**
+ * Whether a flash or bundle offer covers this product. Mirrors
+ * public.offer_applies() in docs/offer-scope.sql, which place_order() uses.
+ *
+ * "category" goes by `product.categories`, which is the product's
+ * product_categories rows, or its legacy `category_code` when it has none —
+ * the same either/or the SQL helper makes.
+ */
+export function offerCovers(
+  offer: Pick<Offer, "scope" | "productId" | "categoryCode">,
+  product: Pick<Product, "id" | "categories">,
+): boolean {
+  switch (offer.scope) {
+    case "all":
+      return true;
+    case "category":
+      return offer.categoryCode !== null && product.categories.includes(offer.categoryCode);
+    default:
+      return offer.productId === product.id;
+  }
+}
+
+/**
  * The best live flash offer on a product.
  *
  * `now` is a parameter rather than a `Date.now()` read because product cards
@@ -62,13 +84,13 @@ export function cheapestVolumePrice(tiers: VolumeTier[]): number | null {
  * the visit still drops off. Interactive paths omit it and get the clock.
  */
 export function liveFlashOffer(
-  product: Pick<Product, "id">,
+  product: Pick<Product, "id" | "categories">,
   offers: Offer[],
   now: number | null = Date.now(),
 ): Offer | undefined {
   let best: Offer | undefined;
   for (const o of offers) {
-    if (o.kind !== "flash" || o.productId !== product.id) continue;
+    if (o.kind !== "flash" || !offerCovers(o, product)) continue;
     if (!o.endsAt) continue;
     if (now !== null && new Date(o.endsAt).getTime() <= now) continue;
     if (!best || (o.percent ?? 0) > (best.percent ?? 0)) best = o;
@@ -76,11 +98,14 @@ export function liveFlashOffer(
   return best;
 }
 
-export function bundleOfferFor(product: Pick<Product, "id">, offers: Offer[]): Offer | undefined {
+export function bundleOfferFor(
+  product: Pick<Product, "id" | "categories">,
+  offers: Offer[],
+): Offer | undefined {
   let best: Offer | undefined;
   let bestRatio = 0;
   for (const o of offers) {
-    if (o.kind !== "bundle" || o.productId !== product.id) continue;
+    if (o.kind !== "bundle" || !offerCovers(o, product)) continue;
     if (!o.buyQty || !o.freeQty) continue;
     const ratio = o.freeQty / (o.buyQty + o.freeQty);
     if (ratio > bestRatio) {

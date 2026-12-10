@@ -98,8 +98,14 @@ interface StoreContextValue {
   offers: Offer[];
   /** GLOBAL by-count price ladder, shared across packages/categories */
   volumeTiers: VolumeTier[];
-  /** delivery fees + landing stats */
+  /** delivery fees + landing stats + season + home note */
   siteSettings: SiteSettings;
+  /**
+   * Overlay an admin's just-saved settings on the server snapshot, so the
+   * season switch and the home-page note show their new state at once instead
+   * of after the settings cache next revalidates.
+   */
+  patchSiteSettings: (patch: Partial<SiteSettings>) => void;
   /**
    * Wall clock for offer expiry, or null until mounted. Reading the clock while
    * the page prerenders is not allowed, so anything rendered there (product
@@ -199,6 +205,7 @@ type ActionsValue = Pick<
   | "openManual"
   | "closeManual"
   | "setAnnouncementSettings"
+  | "patchSiteSettings"
 >;
 
 /** Catalog + language + clock: server-injected or slow-moving. */
@@ -292,7 +299,7 @@ export function StoreProvider({
   featuredGroups = [],
   offers,
   volumeTiers,
-  siteSettings,
+  siteSettings: serverSettings,
   customPricing,
   initialAnnouncement,
 }: {
@@ -707,6 +714,18 @@ export function StoreProvider({
 
   const setAnnouncementSettings = useCallback((next: AnnouncementSettings) => setAnn(next), []);
 
+  const [settingsPatch, setSettingsPatch] = useState<Partial<SiteSettings>>({});
+  const patchSiteSettings = useCallback(
+    (patch: Partial<SiteSettings>) => setSettingsPatch((prev) => ({ ...prev, ...patch })),
+    [],
+  );
+  // Identity only changes when the server snapshot or a patch does, so the
+  // catalog context below stays as stable as it was.
+  const siteSettings = useMemo(
+    () => (Object.keys(settingsPatch).length ? { ...serverSettings, ...settingsPatch } : serverSettings),
+    [serverSettings, settingsPatch],
+  );
+
   // Total count of volume-priced pieces across the WHOLE cart. Mirrors the
   // server, so items picked from different packages/categories accumulate into
   // one shared tier (1 from pack A + 2 from pack B → the 3-piece price).
@@ -794,6 +813,7 @@ export function StoreProvider({
       openManual,
       closeManual,
       setAnnouncementSettings,
+      patchSiteSettings,
     }),
     // Every entry is a useCallback; only addToCart/setQty (productMap) and
     // toggleWish (signed-in user) can change at all, and neither does during
@@ -820,6 +840,7 @@ export function StoreProvider({
       openManual,
       closeManual,
       setAnnouncementSettings,
+      patchSiteSettings,
     ],
   );
 

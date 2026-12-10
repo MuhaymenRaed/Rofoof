@@ -6,6 +6,7 @@ import type {
   PriceTier,
   Offer,
   OfferKind,
+  OfferScope,
   ProductKind,
   Order,
   OrderItem,
@@ -154,12 +155,20 @@ export interface OfferRowLike {
   title_ar: string;
   title_en: string;
   product_id: string | null;
+  /** absent until docs/offer-scope.sql has run */
+  scope?: string | null;
+  category_code?: string | null;
   buy_qty: number | null;
   free_qty: number | null;
   min_cart_total: number | null;
   percent: number | null;
   delivery_fee: number | null;
   ends_at: string | null;
+}
+
+/** An unknown or missing scope is the original one-product offer. */
+export function toOfferScope(value: unknown): OfferScope {
+  return value === "all" || value === "category" ? value : "product";
 }
 
 export function mapOffer(row: OfferRowLike): Offer {
@@ -169,6 +178,8 @@ export function mapOffer(row: OfferRowLike): Offer {
     titleAr: row.title_ar,
     titleEn: row.title_en,
     productId: row.product_id,
+    scope: toOfferScope(row.scope),
+    categoryCode: row.category_code ?? null,
     buyQty: row.buy_qty,
     freeQty: row.free_qty,
     minCartTotal: row.min_cart_total,

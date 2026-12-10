@@ -11,6 +11,7 @@ import {
 } from "./mappers";
 import { TAGS } from "./tags";
 import { defaultCategoryGroup } from "@/lib/products";
+import { SEASON_FALLBACK, toSeasonId } from "@/lib/seasons";
 import type {
   CategoryInfo,
   CustomPricing,
@@ -193,17 +194,21 @@ export async function getFandoms(): Promise<FandomInfo[]> {
  * Anon-cached, so user-specific offers are NOT included here — the server
  * pricing engine still applies them at checkout.
  */
+const OFFER_COLUMNS =
+  "id, kind, title_ar, title_en, product_id, buy_qty, free_qty, min_cart_total, percent, delivery_fee, ends_at";
+
 const cachedOffers = unstable_cache(
   async (): Promise<Offer[]> => {
     const supabase = createAnonClient();
-    const { data, error } = await supabase
-      .from("offers")
-      .select(
-        "id, kind, title_ar, title_en, product_id, buy_qty, free_qty, min_cart_total, percent, delivery_fee, ends_at",
-      )
-      .order("created_at", { ascending: false });
+    const read = (columns: string) =>
+      supabase.from("offers").select(columns).order("created_at", { ascending: false });
+    // Scope arrives with docs/offer-scope.sql. Without it every offer is a
+    // one-product offer, which is what the base columns already describe —
+    // so a missing column costs nothing but the new scopes.
+    let { data, error } = await read(`${OFFER_COLUMNS}, scope, category_code`);
+    if (error) ({ data, error } = await read(OFFER_COLUMNS));
     if (error) throw error;
-    return (data as OfferRowLike[]).map(mapOffer);
+    return (data as unknown as OfferRowLike[]).map(mapOffer);
   },
   ["catalog:offers"],
   { tags: [TAGS.offers], revalidate: 60 },
@@ -281,6 +286,8 @@ const SITE_SETTINGS_FALLBACK: SiteSettings = {
   statFollowers: "16K",
   statProducts: "75+",
   statRating: "4.9",
+  season: SEASON_FALLBACK,
+  homeNote: { ar: "", en: "", active: false },
 };
 
 const SETTINGS_COLUMNS = "delivery_fee_default, delivery_fee_karbala, stat_followers, stat_products, stat_rating";
@@ -293,8 +300,12 @@ const SETTINGS_COLUMNS = "delivery_fee_default, delivery_fee_karbala, stat_follo
  * (already migrated) the moment the newer waterproof columns were missing.
  * Stepping down one group at a time keeps whatever the database does have.
  */
+const WATERPROOF_COLUMNS = `${SETTINGS_COLUMNS}, delivery_notice_active, waterproof_products_active, waterproof_custom_active`;
+
 const SETTINGS_COLUMN_SETS = [
-  `${SETTINGS_COLUMNS}, delivery_notice_active, waterproof_products_active, waterproof_custom_active`,
+  // docs/seasonal-storefront.sql — the season switch and the home-page note.
+  `${WATERPROOF_COLUMNS}, seasonal_theme, home_note_ar, home_note_en, home_note_active`,
+  WATERPROOF_COLUMNS,
   `${SETTINGS_COLUMNS}, delivery_notice_active`,
   SETTINGS_COLUMNS,
 ];
@@ -359,6 +370,10 @@ const cachedSiteSettings = unstable_cache(
       stat_followers: string;
       stat_products: string;
       stat_rating: string;
+      seasonal_theme: string | null;
+      home_note_ar: string | null;
+      home_note_en: string | null;
+      home_note_active: boolean | null;
     }>;
     return {
       deliveryFeeDefault: row.delivery_fee_default ?? SITE_SETTINGS_FALLBACK.deliveryFeeDefault,
@@ -373,6 +388,18 @@ const cachedSiteSettings = unstable_cache(
       statFollowers: row.stat_followers ?? SITE_SETTINGS_FALLBACK.statFollowers,
       statProducts: row.stat_products ?? SITE_SETTINGS_FALLBACK.statProducts,
       statRating: row.stat_rating ?? SITE_SETTINGS_FALLBACK.statRating,
+      // Absent column → the fallback season, so December ships dressed. A row
+      // with a value the code doesn't know (a season added later and rolled
+      // back) shows nothing rather than guessing.
+      season:
+        row.seasonal_theme === undefined
+          ? SEASON_FALLBACK
+          : (toSeasonId(row.seasonal_theme) ?? "none"),
+      homeNote: {
+        ar: row.home_note_ar ?? "",
+        en: row.home_note_en ?? "",
+        active: row.home_note_active ?? false,
+      },
     };
   },
   ["catalog:site-settings"],

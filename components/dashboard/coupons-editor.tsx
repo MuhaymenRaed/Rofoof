@@ -1,9 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
-import { Plus, Trash, Percent, Check, Sliders } from "@/components/icons";
+import { Plus, Trash, Percent, Check, Sliders, Power } from "@/components/icons";
+import {
+  ConfirmButton,
+  ListMore,
+  UndoBar,
+  revealedRow,
+  useCollapsible,
+} from "@/components/dashboard/list-controls";
 import { formatPrice } from "@/lib/format";
 import {
   createCouponAction,
@@ -11,6 +18,8 @@ import {
   setCouponActiveAction,
   deleteCouponAction,
   getCouponTargetEmailsAction,
+  stopAllCouponsAction,
+  setCouponsActiveAction,
   type AdminCoupon,
 } from "@/lib/actions/offers";
 
@@ -45,6 +54,47 @@ export function CouponsEditor({
   const [pending, startTransition] = useTransition();
   const [coupons, setCoupons] = useState(initialCoupons);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const list = useCollapsible(coupons, sectionRef);
+  const liveCount = coupons.filter((c) => c.active).length;
+  // The codes the last "stop all" switched off — exactly what Undo restores.
+  const [undo, setUndo] = useState<string[] | null>(null);
+  const dismissUndo = useCallback(() => setUndo(null), []);
+
+  function setActiveLocal(codes: Set<string>, active: boolean) {
+    setCoupons((prev) => prev.map((c) => (codes.has(c.code) ? { ...c, active } : c)));
+  }
+
+  function stopAll() {
+    setError(null);
+    const previous = coupons;
+    setCoupons((prev) => prev.map((c) => ({ ...c, active: false })));
+    startTransition(async () => {
+      const res = await stopAllCouponsAction();
+      if (!res.ok) {
+        setCoupons(previous);
+        setError(res.error);
+        return;
+      }
+      setUndo(res.codes);
+      router.refresh();
+    });
+  }
+
+  function undoStop() {
+    const codes = undo;
+    if (!codes) return;
+    setUndo(null);
+    setActiveLocal(new Set(codes), true);
+    startTransition(async () => {
+      const res = await setCouponsActiveAction(codes, true);
+      if (!res.ok) {
+        setActiveLocal(new Set(codes), false);
+        setError(res.error ?? t("checkout.error"));
+      }
+      router.refresh();
+    });
+  }
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -202,12 +252,28 @@ export function CouponsEditor({
   }
 
   return (
-    <section className="mb-5 rounded-2xl border border-line-2 bg-surface card-shadow">
-      <div className="flex items-center justify-between border-b border-line-2 p-5">
+    <section
+      ref={sectionRef}
+      className="mb-5 scroll-mt-24 rounded-2xl border border-line-2 bg-surface card-shadow"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-2 p-5">
         <h2 className="flex items-center gap-2 text-sm font-extrabold text-ink">
           <Percent size={16} className="text-brand" />
           {t("dash.coupons")}
+          <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-black tabular-nums text-ink-3">
+            {coupons.length}
+          </span>
         </h2>
+        <div className="flex flex-wrap items-center gap-2">
+        {liveCount > 0 && (
+          <ConfirmButton
+            icon={<Power size={14} />}
+            label={t("coupon.stopAll")}
+            confirmLabel={`${t("offer.stopAllConfirm")} (${liveCount})`}
+            onConfirm={stopAll}
+            disabled={pending}
+          />
+        )}
         <button
           type="button"
           onClick={() => {
@@ -226,7 +292,18 @@ export function CouponsEditor({
           <Plus size={15} />
           {t("dash.newCoupon")}
         </button>
+        </div>
       </div>
+
+      {undo && (
+        <UndoBar
+          message={t("coupon.stoppedN").replace("{n}", String(undo.length))}
+          undoLabel={t("list.undo")}
+          onUndo={undoStop}
+          onDismiss={dismissUndo}
+          pending={pending}
+        />
+      )}
 
       {open && (
         <div className="space-y-3 border-b border-line-2 bg-surface-2/40 p-5">
@@ -464,10 +541,11 @@ export function CouponsEditor({
         </p>
       ) : (
         <ul className="divide-y divide-line-2">
-          {coupons.map((c) => (
+          {list.visible.map((c, i) => (
             <li
               key={c.code}
-              className="flex flex-wrap items-center gap-3 p-4 sm:px-5"
+              className={`flex flex-wrap items-center gap-3 p-4 sm:px-5 ${revealedRow(list, i).className ?? ""}`}
+              style={revealedRow(list, i).style}
             >
               <span
                 dir="ltr"
@@ -555,8 +633,8 @@ export function CouponsEditor({
                   aria-label={c.active ? t("dash.active") : t("dash.inactive")}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                      c.active ? "start-[22px]" : "start-0.5"
+                    className={`absolute start-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${
+                      c.active ? "translate-x-5 rtl:-translate-x-5" : ""
                     }`}
                   />
                 </button>
@@ -606,6 +684,8 @@ export function CouponsEditor({
           ))}
         </ul>
       )}
+
+      <ListMore c={list} showAll={t("list.showAll")} collapseLabel={t("list.collapse")} />
     </section>
   );
 }

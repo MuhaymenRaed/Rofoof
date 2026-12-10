@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
-import { Bag } from "@/components/icons";
+import { ShopBag } from "@/components/icons";
 
 /**
  * Routes with no basket in them, so no basket button.
@@ -30,7 +30,11 @@ const HIDDEN_PREFIXES = ["/dashboard", "/login", "/forgot-password", "/auth"];
  * the tab bar used to share between them.
  *
  * Sits above the phone tab bar and clear of the home indicator; `.floating-cart`
- * in globals.css does that arithmetic, including the safe-area inset.
+ * in globals.css does that arithmetic, including the safe-area inset, and
+ * paints the brand gradient.
+ *
+ * A squircle rather than a circle: it is an app-style action button, and the
+ * rounded square is what tells it apart from the tab bar's round bubble.
  */
 export function FloatingCart() {
   const { t, cartCount, openCart } = useStore();
@@ -47,15 +51,15 @@ export function FloatingCart() {
       aria-label={t("aria.cart")}
       id="tour-cart-icon"
       data-tour="cart"
-      className="floating-cart tap grid h-12 w-12 place-items-center rounded-full bg-brand text-white transition hover:brightness-110"
+      className="floating-cart tap grid h-[3.25rem] w-[3.25rem] place-items-center rounded-[1.15rem] text-white transition hover:brightness-110"
     >
-      <Bag size={19} />
+      <ShopBag size={23} strokeWidth={1.6} />
       {cartCount > 0 && (
         <span
           // Keyed on the number so a new key remounts the badge and replays the
           // bounce — the basket visibly reacts even with the drawer closed.
           key={cartCount}
-          className="count-pop absolute -end-1 -top-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-ink px-1 text-[10px] font-black text-surface"
+          className="count-pop absolute -end-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-[10px] font-black text-surface ring-2 ring-surface"
         >
           {cartCount}
         </span>

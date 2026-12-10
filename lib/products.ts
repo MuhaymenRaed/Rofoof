@@ -1,4 +1,5 @@
 import type { DictKey } from "./i18n";
+import type { HomeNote, SeasonId } from "./seasons";
 
 /** Category codes are dynamic — admins can create new ones in the dashboard. */
 export type Category = string;
@@ -294,6 +295,13 @@ export interface SiteSettings {
   statFollowers: string;
   statProducts: string;
   statRating: string;
+  /**
+   * The seasonal dress the admin has switched on ("none" when off). Falls back
+   * to SEASON_FALLBACK while the column doesn't exist yet — see lib/seasons.ts.
+   */
+  season: SeasonId;
+  /** The admin's message under the home-page hero (see lib/seasons.ts). */
+  homeNote: HomeNote;
 }
 
 /**
@@ -320,6 +328,16 @@ export function deliveryFeeFor(provinceCode: string | null | undefined, s: SiteS
 
 export type OfferKind = "bundle" | "cart_percent" | "cart_delivery" | "flash";
 
+/**
+ * Which products a flash or bundle offer covers. "product" is the original
+ * one-product offer; "category" covers every product in one category, including
+ * ones added after the offer was made; "all" is the whole catalogue.
+ *
+ * Every offer reads as "product" on a database that hasn't run
+ * docs/offer-scope.sql, which is exactly how those offers already behave.
+ */
+export type OfferScope = "product" | "category" | "all";
+
 /** A live promotion from the offers engine (RLS already filtered to live ones). */
 export interface Offer {
   id: string;
@@ -327,6 +345,9 @@ export interface Offer {
   titleAr: string;
   titleEn: string;
   productId: string | null;
+  scope: OfferScope;
+  /** set when scope is "category" */
+  categoryCode: string | null;
   buyQty: number | null;
   freeQty: number | null;
   minCartTotal: number | null;

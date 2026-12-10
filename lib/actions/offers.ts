@@ -6,7 +6,9 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/dal";
 import { TAGS } from "@/lib/data/tags";
+import { toOfferScope } from "@/lib/data/mappers";
 import type { OfferKindDb } from "@/lib/supabase/types";
+import type { OfferScope } from "@/lib/products";
 
 /** Admin's view of an offer (includes inactive/scheduled ones). */
 export interface AdminOffer {
@@ -15,6 +17,8 @@ export interface AdminOffer {
   titleAr: string;
   titleEn: string;
   productId: string | null;
+  scope: OfferScope;
+  categoryCode: string | null;
   buyQty: number | null;
   freeQty: number | null;
   minCartTotal: number | null;
@@ -34,19 +38,36 @@ const base = {
   endsAt: z.string().datetime().nullable().optional(),
 };
 
+/**
+ * Who a flash/bundle offer covers. A product id only for "product", a category
+ * code only for "category" — the refine below enforces the pairing, mirroring
+ * offers_scope_check in docs/offer-scope.sql.
+ */
+const target = {
+  scope: z.enum(["product", "category", "all"]).optional().default("product"),
+  productId: z.string().min(1).nullable().optional(),
+  categoryCode: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .nullable()
+    .optional(),
+};
+
 // Mirrors the DB `offers_shape` CHECK — reject malformed offers before the DB does.
 const createOfferSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("bundle"),
     ...base,
-    productId: z.string().min(1),
+    ...target,
     buyQty: z.number().int().min(1).max(20),
     freeQty: z.number().int().min(1).max(20),
   }),
   z.object({
     kind: z.literal("flash"),
     ...base,
-    productId: z.string().min(1),
+    ...target,
     percent: z.number().int().min(1).max(90),
     endsAt: z.string().datetime(),
   }),
@@ -88,12 +109,23 @@ export async function createOfferAction(
     return { ok: false, error: "invalid_input" };
   }
 
+  const scoped = o.kind === "flash" || o.kind === "bundle";
+  const scope: OfferScope = scoped ? o.scope : "product";
+  if (scoped && scope === "product" && !o.productId) return { ok: false, error: "invalid_input" };
+  if (scoped && scope === "category" && !o.categoryCode) return { ok: false, error: "invalid_input" };
+
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.from("offers").insert({
     kind: o.kind,
     title_ar: o.titleAr,
     title_en: o.titleEn,
-    product_id: "productId" in o ? o.productId : null,
+    product_id: scoped && scope === "product" ? (o.productId ?? null) : null,
+    // Sent only when they say something. A one-product offer is exactly the
+    // row the database took before docs/offer-scope.sql existed, so it keeps
+    // saving on a database that hasn't run it yet.
+    ...(scope !== "product"
+      ? { scope, category_code: scope === "category" ? (scoped ? o.categoryCode : null) : null }
+      : {}),
     buy_qty: o.kind === "bundle" ? o.buyQty : null,
     free_qty: o.kind === "bundle" ? o.freeQty : null,
     min_cart_total: "minCartTotal" in o ? o.minCartTotal : null,
@@ -104,7 +136,13 @@ export async function createOfferAction(
     ends_at: o.endsAt ?? null,
     active: true,
   });
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    // PGRST204: the write named a column the schema cache doesn't have.
+    if (scope !== "product" && (error.code === "PGRST204" || error.code === "42703")) {
+      return { ok: false, error: "migration_missing" };
+    }
+    return { ok: false, error: error.message };
+  }
 
   revalidateOffers();
   return { ok: true };
@@ -815,6 +853,8 @@ export async function getAdminOffers(): Promise<AdminOffer[]> {
     titleAr: o.title_ar,
     titleEn: o.title_en,
     productId: o.product_id,
+    scope: toOfferScope(o.scope),
+    categoryCode: o.category_code ?? null,
     buyQty: o.buy_qty,
     freeQty: o.free_qty,
     minCartTotal: o.min_cart_total,
@@ -825,4 +865,126 @@ export async function getAdminOffers(): Promise<AdminOffer[]> {
     endsAt: o.ends_at,
     active: o.active,
   }));
+}
+
+/* ---------------------------- Bulk switches ------------------------------
+ * One tap for "stop everything", because a shop running a hundred per-product
+ * offers had no way to end a campaign except a hundred taps.
+ *
+ * Every bulk stop returns exactly the rows it changed, and the dashboard keeps
+ * that list for an Undo. Undo re-activates THAT set and nothing else — not
+ * "turn everything on", which would also revive offers and codes the admin had
+ * deliberately left off before the stop.
+ * ------------------------------------------------------------------------ */
+
+/** PostgREST puts `in.(…)` filters in the URL; keep each request well short of its limit. */
+const BULK_CHUNK = 100;
+
+const offerIds = z.array(z.string().trim().min(1).max(64)).max(5000);
+const couponCodes = z.array(z.string().trim().min(1).max(60)).max(5000);
+
+function chunks<T>(list: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += BULK_CHUNK) out.push(list.slice(i, i + BULK_CHUNK));
+  return out;
+}
+
+/** Switch off every live offer. Returns the ids it switched off. */
+export async function stopAllOffersAction(): Promise<
+  { ok: true; ids: string[] } | { ok: false; error: string }
+> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("offers")
+    .update({ active: false })
+    .eq("active", true)
+    .eq("is_deleted", false)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  revalidateOffers();
+  return { ok: true, ids: (data ?? []).map((r) => r.id) };
+}
+
+/** Switch a given set of offers on or off — the Undo for stopAllOffersAction. */
+export async function setOffersActiveAction(
+  ids: string[],
+  active: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  await requireAdmin();
+  const parsed = offerIds.safeParse(ids);
+  if (!parsed.success) return { ok: false, error: "invalid_input" };
+  if (parsed.data.length === 0) return { ok: true };
+
+  const supabase = await createSupabaseServerClient();
+  for (const part of chunks(parsed.data)) {
+    const { error } = await supabase
+      .from("offers")
+      .update({ active })
+      .in("id", part)
+      .eq("is_deleted", false);
+    if (error) return { ok: false, error: error.message };
+  }
+  revalidateOffers();
+  return { ok: true };
+}
+
+/**
+ * Remove every offer whose end date has passed. Soft delete, like the single
+ * delete: the rows stay for the orders that reference their titles.
+ */
+export async function clearEndedOffersAction(): Promise<
+  { ok: true; count: number } | { ok: false; error: string }
+> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("offers")
+    .update({ is_deleted: true, active: false })
+    .eq("is_deleted", false)
+    .lte("ends_at", new Date().toISOString())
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  revalidateOffers();
+  return { ok: true, count: data?.length ?? 0 };
+}
+
+/** Switch off every live discount code. Returns the codes it switched off. */
+export async function stopAllCouponsAction(): Promise<
+  { ok: true; codes: string[] } | { ok: false; error: string }
+> {
+  await requireAdmin();
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("coupons")
+    .update({ active: false })
+    .eq("active", true)
+    .eq("is_deleted", false)
+    .select("code");
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/dashboard/offers");
+  return { ok: true, codes: (data ?? []).map((r) => r.code) };
+}
+
+/** Switch a given set of codes on or off — the Undo for stopAllCouponsAction. */
+export async function setCouponsActiveAction(
+  codes: string[],
+  active: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  await requireAdmin();
+  const parsed = couponCodes.safeParse(codes);
+  if (!parsed.success) return { ok: false, error: "invalid_input" };
+  if (parsed.data.length === 0) return { ok: true };
+
+  const supabase = createAdminClient();
+  for (const part of chunks(parsed.data)) {
+    const { error } = await supabase
+      .from("coupons")
+      .update({ active })
+      .in("code", part)
+      .eq("is_deleted", false);
+    if (error) return { ok: false, error: error.message };
+  }
+  revalidatePath("/dashboard/offers");
+  return { ok: true };
 }

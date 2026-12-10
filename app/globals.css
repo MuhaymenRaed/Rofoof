@@ -255,11 +255,20 @@
 
 /* The scroll-reveal curve. Gentler than `rise` and with no easing of its own —
    a scroll-driven animation is already eased by the reader's own scrolling, and
-   a second curve on top of that reads as lag. */
+   a second curve on top of that reads as lag.
+
+   The fade is over by 45% of the range; only the rise runs to the end. A
+   section sitting in the lower half of the screen used to stay part-transparent
+   until it was scrolled further up — on the home page the best-sellers rested
+   at about two-thirds opacity — which washed out its photos and let anything
+   behind the page (the seasonal snow) show through the cards. */
 @keyframes rise-soft {
   from {
     opacity: 0;
     transform: translate3d(0, calc(var(--rise-distance) * 1.4), 0);
+  }
+  45% {
+    opacity: 1;
   }
   to {
     opacity: 1;
@@ -464,23 +473,26 @@
 
   /* The floating basket. Position only — the look lives on the component.
 
-     On a phone it has to clear BOTH the tab bar (h-14) and the home indicator,
-     so the offset is arithmetic rather than a fixed step on the spacing scale.
+     On a phone it has to clear the floating tab bar, the bubble that rises out
+     of it (the account tab's bubble sits right under this corner) and the home
+     indicator, so the offset is the tab bar's own arithmetic plus a gap.
      `inset-inline-end` and not `right`, because the shop is RTL: the button
      belongs on the side the thumb is already on, which swaps with the
      language. */
   .floating-cart {
     position: fixed;
     inset-inline-end: 0.875rem;
-    /* Clears the 3.5rem tab bar and the home indicator, with a small gap. */
-    bottom: calc(env(safe-area-inset-bottom) + 4.25rem);
+    bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + var(--tabbar-lift) + 0.625rem);
     z-index: 40;
-    /* Separation from whatever it is floating over, without the heavy ring an
-       earlier version used — the shop's cards are light, so a soft drop is
-       enough to lift it off them and it stays out of the way visually. */
+    /* A soft drop in the brand's own colour lifts it off the light cards
+       without the heavy ring an earlier version used. Static, never animated. */
     box-shadow:
-      0 6px 16px -4px rgb(0 0 0 / 0.28),
-      0 2px 6px -2px rgb(0 0 0 / 0.18);
+      0 10px 22px -8px color-mix(in srgb, var(--brand) 70%, transparent),
+      0 2px 6px -2px rgb(0 0 0 / 0.2),
+      inset 0 1px 0 rgb(255 255 255 / 0.22);
+    background:
+      radial-gradient(130% 120% at 30% 0%, rgb(255 255 255 / 0.22), transparent 55%),
+      linear-gradient(160deg, var(--brand), color-mix(in srgb, #000 22%, var(--brand)));
   }
   @media (min-width: 768px) {
     .floating-cart {
@@ -550,6 +562,343 @@
     cursor: not-allowed;
     opacity: 0.5;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   PHONE TAB BAR — a floating plate with a bubble that travels to the active tab.
+   See components/layout/mobile-tab-bar.tsx.
+
+   The three numbers below are shared with everything that has to clear the
+   bar (the page's bottom padding, the floating basket, the offline banner), so
+   the bar can change size in one place.
+--------------------------------------------------------------------------- */
+:root {
+  /* Off the bottom edge: a little air, or the home indicator's height when the
+     phone has one — not both, or the bar floats halfway up an iPhone. */
+  --tabbar-gap: max(0.75rem, env(safe-area-inset-bottom));
+  --tabbar-h: 3.75rem;
+  /* How far the active bubble rises out of the plate. */
+  --tabbar-lift: 1.125rem;
+}
+
+/* Room under the page so its last row isn't hidden behind the bar. */
+.tabbar-clearance {
+  padding-bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + 1.25rem);
+}
+@media (min-width: 768px) {
+  .tabbar-clearance {
+    padding-bottom: 0;
+  }
+}
+
+.tabbar {
+  --dir: 1;
+  position: fixed;
+  inset-inline: 0.75rem;
+  bottom: var(--tabbar-gap);
+  z-index: 40;
+  height: var(--tabbar-h);
+}
+[dir="rtl"] .tabbar {
+  --dir: -1;
+}
+
+/* The glass — a layer of its own BEHIND the tabs and the bubble, not their
+   parent. A backdrop blur is redrawn whenever anything inside the element that
+   carries it changes, so with the bubble and the icons inside the glass, every
+   tap re-blurred the whole plate on every frame of its animation. */
+.tabbar__plate {
+  position: absolute;
+  inset: 0;
+  border-radius: 1.375rem;
+  border: 1px solid color-mix(in srgb, var(--brand) 14%, transparent);
+  /* A whisper of the brand in the glass, so it reads as ours and not as the
+     operating system's. */
+  background: color-mix(in srgb, color-mix(in srgb, var(--brand) 6%, var(--surface)) 76%, transparent);
+  box-shadow:
+    0 14px 32px -16px rgb(28 18 8 / 0.42),
+    0 2px 8px -4px rgb(28 18 8 / 0.16);
+  /* Kept small on purpose: the cost of a backdrop blur grows with its radius,
+     and this one is re-blurred on every frame of every scroll. */
+  -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  backdrop-filter: blur(12px) saturate(1.5);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tabbar__plate {
+    background: color-mix(in srgb, color-mix(in srgb, var(--brand) 5%, var(--surface)) 96%, transparent);
+  }
+}
+
+.tabbar__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: 100%;
+}
+
+/* The bubble. One column wide, slid along the bar by transform alone — a
+   composited move, so travelling between tabs never relayouts the bar, and
+   it keeps going smoothly while the next page is still being built. It has
+   its layer before the first tap (will-change), so the first move doesn't
+   wait for one. */
+.tabbar__bubble {
+  position: absolute;
+  top: calc(var(--tabbar-lift) * -1);
+  inset-inline-start: 0;
+  width: 20%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(calc(var(--tab-i, 0) * 100% * var(--dir)), 0, 0);
+  /* One soft overshoot, so it lands rather than stops. */
+  transition:
+    transform 480ms cubic-bezier(0.3, 1.22, 0.4, 1),
+    opacity var(--dur-fast) var(--ease-out);
+}
+.tabbar__orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 999px;
+  color: #fff;
+  background:
+    radial-gradient(120% 120% at 30% 15%, rgb(255 255 255 / 0.3), transparent 55%),
+    var(--brand);
+  box-shadow:
+    0 10px 20px -8px color-mix(in srgb, var(--brand) 85%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--bg) 80%, transparent);
+  transition: transform var(--dur-base) var(--ease-spring);
+}
+/* A tab with its own colour (Custom) fades it in over the brand red. Opacity,
+   not a background-color transition: opacity is composited, a colour tween
+   repaints the bubble on every frame. */
+.tabbar__orb-tint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(120% 120% at 30% 15%, rgb(255 255 255 / 0.3), transparent 55%),
+    var(--orb-tint, transparent);
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.tabbar__orb[data-tint] .tabbar__orb-tint {
+  opacity: 1;
+}
+.tabbar__bubble[data-hidden] {
+  opacity: 0;
+}
+.tabbar__bubble[data-hidden] .tabbar__orb {
+  transform: scale(0.4);
+}
+/* The icon arriving in the bubble. Remounted per tab, so it replays. */
+.tabbar__orb-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  animation: tab-orb-in var(--dur-base) var(--ease-spring) backwards;
+}
+@keyframes tab-orb-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-25deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tabbar__cell {
+  position: relative;
+  display: flex;
+  height: var(--tabbar-h);
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
+  -webkit-tap-highlight-color: transparent;
+}
+.tabbar__icon {
+  display: grid;
+  place-items: center;
+  transition:
+    transform var(--dur-base) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+.tabbar__cell:active .tabbar__icon {
+  transform: scale(0.88);
+  transition-duration: var(--dur-instant);
+}
+/* The tab's own icon lifts into the bubble as the bubble arrives… */
+.tabbar__cell[data-active] .tabbar__icon {
+  opacity: 0;
+  transform: translate3d(0, -14px, 0) scale(0.6);
+}
+/* …and its name appears underneath. Only the active tab is named: five labels
+   at 320px is five truncated words, one is a clear "you are here". */
+.tabbar__label {
+  position: absolute;
+  bottom: 0.5rem;
+  inset-inline: 0.125rem;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--brand);
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+.tabbar__cell[data-active] .tabbar__label {
+  opacity: 1;
+  transform: none;
+  transition-delay: 140ms;
+}
+
+/* ---------------------------------------------------------------------------
+   SEASONAL LAYER — falling snow on every page, the welcome flurry on the home
+   page. See components/season/.
+
+   Built for the weakest phone in the shop's audience:
+   - The motion is NOT here. Each flake needs its own distance, drift and spin,
+     and as CSS that meant custom properties (and container units) inside
+     @keyframes — which a browser that can't resolve them up front runs on the
+     main thread. Traced on a throttled phone that was a style recalc and a
+     full repaint on every frame of the flurry. animateParticles() in
+     components/season/particles.ts gives every flake plain pixel keyframes
+     through the Web Animations API instead, so all of it runs on the
+     compositor and the main thread does nothing while the snow falls.
+   - Only `transform` and `opacity` animate, as everywhere else on the site.
+   - Mounted after the page is idle, sized by a device budget, and not mounted
+     at all under prefers-reduced-motion.
+--------------------------------------------------------------------------- */
+:root {
+  /* White snow vanishes against the cream page, so in light mode it is icy
+     blue; in dark mode it is snow-white, a shade softened so it glints rather
+     than glares. */
+  --snow-ink: #74bbe8;
+  --snow-ink-2: #9fd1f2;
+  --candy-blue: #2a87d4;
+  --candy-white: #ffffff;
+  --candy-edge: #9fcdee;
+}
+.dark {
+  --snow-ink: #d3eafb;
+  --snow-ink-2: #93c9ef;
+  --candy-edge: #6fb3e6;
+}
+
+.season-field,
+.season-intro {
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+/* Behind everything: z-index -1 in the root stacking context paints over the
+   page background but under every card, the hero and the header, so the snow
+   falls in the gaps and never across a price. */
+.season-field {
+  position: fixed;
+  z-index: -1;
+  animation: season-in 1.8s var(--ease-out) backwards;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+/* The page layer starts under the header and ends above the phone tab bar.
+   Both are frosted glass, and glass is re-blurred on every frame that anything
+   moves behind it: snow drifting under them kept the GPU blurring for flakes
+   nobody could see through the frost. 6rem is the ticker plus the header at
+   the top of the page, so flakes appear from under the header there. */
+.season-field--page {
+  inset-inline: 0;
+  top: 6rem;
+  bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + var(--tabbar-lift));
+}
+@media (min-width: 768px) {
+  .season-field--page {
+    bottom: 0;
+  }
+}
+/* Inside the hero: behind its text (the parent is `isolate`), over its card. */
+.season-field--local {
+  position: absolute;
+  inset: 0;
+}
+/* Paused while mostly under the header or off screen (SnowField). */
+.season-field[data-paused] {
+  opacity: 0;
+}
+
+.season-intro {
+  position: fixed;
+  inset: 0;
+  /* Over the page and the tab bar for its few seconds, under every modal. */
+  z-index: 45;
+}
+
+/* Position and size come from the markup, motion from animateParticles() —
+   one element, one layer per flake. will-change gives each its layer up
+   front, so a flake starting late doesn't make the browser re-layerize
+   mid-flurry. */
+.season-p {
+  position: absolute;
+  top: 0;
+  color: var(--snow-ink);
+  will-change: transform, opacity;
+}
+.season-p--alt {
+  color: var(--snow-ink-2);
+}
+.season-p--candy {
+  color: var(--candy-blue);
+}
+.season-p svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+@keyframes season-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The home note's festive edge: a static candy-cane stripe, nothing moving. */
+.candy-stripe {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--candy-blue) 0 9px,
+    var(--candy-white) 9px 18px
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   LITE MODE — set on <html data-fx="lite"> by the head script (lang-script.tsx)
+   on phones that report 2GB of memory or less, 2 cores or fewer, or Data
+   Saver. Glass is the most expensive thing on screen for those GPUs: every
+   blurred surface is re-blurred on every frame of a scroll. Solid instead.
+--------------------------------------------------------------------------- */
+:root[data-fx="lite"] *,
+:root[data-fx="lite"] *::before,
+:root[data-fx="lite"] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:root[data-fx="lite"] .tabbar__plate {
+  background: color-mix(in srgb, var(--brand) 4%, var(--surface));
 }
 
 /* Every interactive element on the site already carries `.tap`, which existed
@@ -945,6 +1294,13 @@
   }
 
   .skeleton::after {
+    display: none;
+  }
+
+  /* The blanket rule above would run the snow once and leave it parked. The
+     components don't mount it under reduced motion; this is the backstop. */
+  .season-field,
+  .season-intro {
     display: none;
   }
 }

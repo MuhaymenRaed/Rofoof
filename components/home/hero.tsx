@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useStore } from "@/components/providers/store-provider";
 import { Bag, Package, Sparkles } from "@/components/icons";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
+import { SnowField } from "@/components/season/snow-field";
 
 export function Hero() {
   const { t, openCustom, siteSettings } = useStore();
@@ -43,8 +44,11 @@ export function Hero() {
           ))}
         </div>
 
-        {/* Text */}
-        <div className="flex flex-1 flex-col justify-center p-7 sm:p-9">
+        {/* Text. `isolate` makes it the stacking context the seasonal snow
+            sits at the back of: over the card, behind every word — and only
+            in this column, never across the stats. */}
+        <div className="relative isolate flex flex-1 flex-col justify-center p-7 sm:p-9">
+          <SnowField role="hero" />
           <h1 className="text-2xl font-black leading-tight text-ink sm:text-3xl">
             {t("hero.title")}
           </h1>

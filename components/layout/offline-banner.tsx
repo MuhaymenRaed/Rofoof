@@ -47,7 +47,7 @@ export function OfflineBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] z-[95] flex justify-center px-4 md:bottom-6"
+      className="fixed inset-x-0 bottom-[calc(var(--tabbar-gap)+var(--tabbar-h)+var(--tabbar-lift)+0.75rem)] z-[95] flex justify-center px-4 md:bottom-6"
     >
       <div
         className={`flex animate-fade-in items-center gap-2.5 rounded-2xl px-4 py-2.5 text-center shadow-lg backdrop-blur ${

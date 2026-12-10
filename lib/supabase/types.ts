@@ -384,6 +384,9 @@ export interface Database {
           title_ar: string;
           title_en: string;
           product_id: string | null;
+          /** product | category | all — absent until docs/offer-scope.sql runs */
+          scope?: string;
+          category_code?: string | null;
           buy_qty: number | null;
           free_qty: number | null;
           min_cart_total: number | null;
@@ -402,6 +405,8 @@ export interface Database {
           title_ar: string;
           title_en: string;
           product_id?: string | null;
+          scope?: string;
+          category_code?: string | null;
           buy_qty?: number | null;
           free_qty?: number | null;
           min_cart_total?: number | null;
@@ -626,6 +631,11 @@ export interface Database {
           stat_followers: string;
           stat_products: string;
           stat_rating: string;
+          /** docs/seasonal-storefront.sql — absent until it has been run */
+          seasonal_theme?: string;
+          home_note_ar?: string;
+          home_note_en?: string;
+          home_note_active?: boolean;
           featured_title_ar: string | null;
           featured_title_en: string | null;
           updated_at: string;
@@ -644,6 +654,10 @@ export interface Database {
           stat_followers?: string;
           stat_products?: string;
           stat_rating?: string;
+          seasonal_theme?: string;
+          home_note_ar?: string;
+          home_note_en?: string;
+          home_note_active?: boolean;
           featured_title_ar?: string | null;
           featured_title_en?: string | null;
         };
