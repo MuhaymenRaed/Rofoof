@@ -6,6 +6,12 @@
 	// The account that owns the rofoof.net zone and the rofoof-media R2 bucket.
 	// Pinned so a Wrangler session logged into a DIFFERENT account (this has
 	// happened) fails loudly instead of deploying the shop there.
+	//
+	// A Workers Build that fails with "The `account_id` … must match the
+	// `account_id` for this account. Please update your wrangler.jsonc file with
+	// …" is running in the WRONG account: don't change this, disconnect that
+	// account's Worker from the repo. See docs/deploy-cloudflare.md →
+	// "One account only".
 	"account_id": "45e06236194cedb375138ace97dbb0cb",
 	"main": ".open-next/worker.js",
 	"compatibility_date": "2026-11-29",
