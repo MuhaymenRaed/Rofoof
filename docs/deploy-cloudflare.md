@@ -73,15 +73,32 @@ if the Site URL or a redirect URL is a `*.vercel.app` address, replace it with
 
 ## 3. Deploy on every push (Workers Builds)
 
-**Workers & Pages → rofoof → Settings → Build → Connect** the GitHub repo, then:
+**Workers & Pages → rofoof → Settings → Build → Connect** the GitHub repo.
+Cloudflare's default commands work as they are:
 
 | Setting | Value |
 | --- | --- |
 | Production branch | `main` |
-| Build command | `npx opennextjs-cloudflare build` |
-| Deploy command | `npx opennextjs-cloudflare deploy` |
-| Non-production branch deploy command | `npx opennextjs-cloudflare upload` |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Preview command (other branches) | `npx wrangler versions upload` — see below |
 | Root directory | `/` |
+
+`npm run build` is `scripts/build.mjs`: on Workers Builds (Cloudflare sets
+`WORKERS_CI=1`) it runs the OpenNext build, which leaves the Worker in
+`.open-next/`; anywhere else it is a plain `next build`. `npx wrangler deploy`
+recognises an OpenNext project and hands over to `opennextjs-cloudflare
+deploy` by itself. Before that script existed the build step was a plain
+`next build`, left no `.open-next/worker.js`, and every deploy failed. The
+OpenNext commands (`npx opennextjs-cloudflare build` / `deploy` / `upload`)
+work in these fields too.
+
+**Preview command.** Cloudflare now defaults it to `npx wrangler preview`
+(Workers Previews, in beta). On this account the API refused it — `No access
+to the specified resource` on `/accounts/…/workers/workers/rofoof` — so every
+branch push failed after a good build. Set it to `npx wrangler versions
+upload` (each push gets a Version URL), or turn builds for non-production
+branches off. Pushes to `main` never use it.
 
 No build variables are needed: public config comes from `.env.production`,
 secrets are already on the Worker, and Node's version comes from
