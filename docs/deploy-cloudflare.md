@@ -88,17 +88,36 @@ Cloudflare's default commands work as they are:
 `WORKERS_CI=1`) it runs the OpenNext build, which leaves the Worker in
 `.open-next/`; anywhere else it is a plain `next build`. `npx wrangler deploy`
 recognises an OpenNext project and hands over to `opennextjs-cloudflare
-deploy` by itself. Before that script existed the build step was a plain
-`next build`, left no `.open-next/worker.js`, and every deploy failed. The
+deploy` by itself. (A plain `next build` leaves no `.open-next/worker.js`, so
+with the default build command the deploy would have nothing to ship.) The
 OpenNext commands (`npx opennextjs-cloudflare build` / `deploy` / `upload`)
 work in these fields too.
 
-**Preview command.** Cloudflare now defaults it to `npx wrangler preview`
-(Workers Previews, in beta). On this account the API refused it — `No access
-to the specified resource` on `/accounts/…/workers/workers/rofoof` — so every
-branch push failed after a good build. Set it to `npx wrangler versions
-upload` (each push gets a Version URL), or turn builds for non-production
-branches off. Pushes to `main` never use it.
+**Preview command.** Cloudflare defaults it to `npx wrangler preview`
+(Workers Previews, in beta), which gives each branch a Preview; `npx wrangler
+versions upload` (a Version URL per push) is the stable alternative. Pushes to
+`main` never use it.
+
+### One account only
+
+Connect the repo to Workers Builds in the shop's account —
+`45e06236194cedb375138ace97dbb0cb`, the one pinned in `wrangler.jsonc` — and
+nowhere else.
+
+On 2026-12-10 a second account, `6ad4dea531b3e613caf54da62b960211`, also had a
+Worker named `rofoof` connected to this repo. Every push built in both: the
+shop's account deployed, and the other one failed. Its `wrangler deploy` ends
+with `The account_id in your wrangler.jsonc file must match the account_id for
+this account. Please update your wrangler.jsonc file with {"account_id":"6ad4…"}`,
+and its `wrangler preview` with `No access to the specified resource` on the
+shop's account. **Don't follow that advice** — it would point every deploy at
+an account without the domain, the bucket or the secrets. In the second
+account, disconnect the repository (**Workers & Pages → rofoof → Settings →
+Build**), or delete that Worker; its build variables hold copies of the
+production secrets.
+
+`scripts/build.mjs` now stops such a build in its first second with this
+explanation, instead of building for minutes before Wrangler refuses.
 
 No build variables are needed: public config comes from `.env.production`,
 secrets are already on the Worker, and Node's version comes from

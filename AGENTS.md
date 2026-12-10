@@ -143,10 +143,12 @@ applied yet.
 The app runs on Cloudflare Workers through `@opennextjs/cloudflare`, not on
 Vercel. `npm run build` is the plain Next build everywhere except Workers
 Builds (`WORKERS_CI=1`), where `scripts/build.mjs` runs the OpenNext build
-instead — Cloudflare's default deploy needs `.open-next/`, and without it
-every push failed to deploy. Keep that script's `NEXT_PRIVATE_STANDALONE`
+instead — Cloudflare's default deploy needs `.open-next/`, which a plain
+`next build` doesn't produce. Keep that script's `NEXT_PRIVATE_STANDALONE`
 guard: OpenNext calls `npm run build` back for its Next step, and without the
-guard the two recurse. `npm run preview` runs the real Worker locally
+guard the two recurse. It also stops any build running in a Cloudflare account
+other than the one pinned in `wrangler.jsonc` — the repo has been connected to
+a second account before, and that account's builds can never deploy. `npm run preview` runs the real Worker locally
 (workerd) and is the check that matters before a deploy — several things
 below pass `next build` and only break there. Setup, env vars and the domain
 cutover are in `docs/deploy-cloudflare.md`.
