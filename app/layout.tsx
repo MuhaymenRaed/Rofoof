@@ -34,6 +34,7 @@ import { InstallPrompt } from "@/components/layout/install-prompt";
 import { OfflineBanner } from "@/components/layout/offline-banner";
 import { DeviceIdKeeper } from "@/components/layout/device-id-keeper";
 import { TourProvider } from "@/components/tour/tour-provider";
+import { SeasonLayer } from "@/components/season/snow-field";
 
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
@@ -186,8 +187,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               {/* Wraps everything the tour points at AND the footer's replay
                   button, which needs the same context to start it. */}
               <TourProvider>
-                {/* pb clears the fixed mobile tab bar (h-14 + safe area) */}
-                <div className="flex min-h-screen flex-col pb-16 md:pb-0">
+                {/* The seasonal snow, behind everything (z-index -1 in the
+                    root stacking context). Outside the wrapper below on
+                    purpose: nothing between it and <body> may create a
+                    stacking context, or the snow would paint over the page. */}
+                <SeasonLayer />
+                {/* Bottom padding clears the floating phone tab bar */}
+                <div className="tabbar-clearance flex min-h-screen flex-col">
                   <InstallPrompt />
                   <Ticker />
                   <Header />

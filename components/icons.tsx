@@ -126,6 +126,59 @@ export const Bag = (p: IconProps) => (
   </Base>
 );
 
+/**
+ * The basket button's bag: a soft-shouldered bag with a band across the top
+ * and the handle drawn as a smile inside it. Rounder and friendlier than
+ * `Bag`, which stays as the small inline mark in buttons and lists.
+ */
+export const ShopBag = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M5.7 3.5A2 2 0 0 1 7.3 2.7h9.4a2 2 0 0 1 1.6.8l2.2 2.9c.3.4.5.9.5 1.4V19a2.3 2.3 0 0 1-2.3 2.3H5.3A2.3 2.3 0 0 1 3 19V7.8c0-.5.2-1 .5-1.4Z" />
+    <path d="M3.4 6.6h17.2" />
+    <path d="M15.8 10.3a3.8 3.8 0 0 1-7.6 0" />
+  </Base>
+);
+
+/** Six-armed snowflake — the seasonal switch. */
+export const Snowflake = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 2.5v19M3.8 7.25l16.4 9.5M3.8 16.75l16.4-9.5" />
+    <path d="M9.6 3.9 12 6.3l2.4-2.4M9.6 20.1 12 17.7l2.4 2.4M3.9 10.4l3.3-.9-.9-3.3M20.1 13.6l-3.3.9.9 3.3M6.3 17.7l.9-3.3-3.3-.9M17.7 6.3l-.9 3.3 3.3.9" />
+  </Base>
+);
+
+/** Power — "stop all". */
+export const Power = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 3v8" />
+    <path d="M6.7 6.6a7.5 7.5 0 1 0 10.6 0" />
+  </Base>
+);
+
+/** Curved arrow back — undo. */
+export const Undo = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </Base>
+);
+
+/** Stacked sheets — "the whole catalogue". */
+export const Layers = (p: IconProps) => (
+  <Base {...p}>
+    <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+    <path d="m3 13 9 5 9-5" />
+  </Base>
+);
+
+/** Pen — edit in place. */
+export const Pen = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M14 5.5 18.5 10 8 20.5l-4.5 1 1-4.5L14 5.5Z" />
+    <path d="M13 6.5 17.5 11" />
+  </Base>
+);
+
 export const Cart = (p: IconProps) => (
   <Base {...p}>
     <circle cx="9" cy="20" r="1.4" />

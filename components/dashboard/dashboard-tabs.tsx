@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import { BarsIcon } from "@/components/dashboard/dash-icons";
-import { Bag, Package, Grid, Sparkles, Star, Refresh } from "@/components/icons";
+import { Bag, Package, Grid, Sparkles, Star, Refresh, Snowflake } from "@/components/icons";
 import type { DictKey } from "@/lib/i18n";
 
 const TABS: { href: string; key: DictKey; icon: React.ReactNode }[] = [
@@ -14,6 +14,7 @@ const TABS: { href: string; key: DictKey; icon: React.ReactNode }[] = [
   { href: "/dashboard/restock", key: "dash.restock", icon: <Refresh size={16} /> },
   { href: "/dashboard/featured", key: "dash.featured", icon: <Star size={16} /> },
   { href: "/dashboard/offers", key: "dash.offersTab", icon: <Sparkles size={16} /> },
+  { href: "/dashboard/storefront", key: "dash.storefront", icon: <Snowflake size={16} /> },
   { href: "/dashboard/customers", key: "dash.customers", icon: <Grid size={16} /> },
 ];
 

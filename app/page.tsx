@@ -3,6 +3,8 @@ import { ProductCard } from "@/components/ui/product-card";
 import { SectionTitle } from "@/components/ui/section-title";
 import { FeaturedSection } from "@/components/home/featured-section";
 import { DeliveryNotice } from "@/components/home/delivery-notice";
+import { HomeNote } from "@/components/home/home-note";
+import { SeasonIntro } from "@/components/season/snow-field";
 import {
   getProducts,
   getBestSellerCounts,
@@ -62,7 +64,15 @@ export default async function HomePage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      {/* The season's welcome flurry, once per visit. Renders nothing on the
+          server and nothing at all when no season is on. */}
+      <SeasonIntro />
+
       <Hero />
+
+      {/* The admin's message — written in place with the pen on this page, or
+          from Dashboard → Storefront. Shows nothing to shoppers when off. */}
+      <HomeNote />
 
       {/* Directly under the hero, before any price is shown — so the delivery
           cost is part of the first impression rather than a surprise found

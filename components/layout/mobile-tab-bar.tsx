@@ -1,146 +1,238 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ProfileModal } from "@/components/layout/profile-modal";
 import { Home, Grid, Heart, User, Sparkles } from "@/components/icons";
+import { CUSTOM_ORDER_COLOR } from "@/lib/products";
 import type { DictKey } from "@/lib/i18n";
 
 /**
  * App-style bottom navigation for phones (hidden ≥ md): Home, Store, the
  * custom-order button, Favorites, Account.
  *
- * The middle slot is raised out of the bar on purpose. Ordering a custom design
- * is the thing this shop does that a catalogue cannot, and it was previously
- * reachable only by scrolling to a card on the store page — the highest-value
- * action with the least prominent route to it. A lifted button is the one
- * position in a five-slot bar that reads as "this is not another tab".
+ * A FLOATING PLATE WITH A TRAVELLING BUBBLE. The plate is a rounded pane of
+ * glass off the bottom edge; the active tab is lifted out of it into a round
+ * bubble that slides to whichever tab is tapped, the tab's own icon rising
+ * into it and its name appearing underneath. Every bit of that movement is a
+ * transform or an opacity (see TAB BAR in globals.css), so it runs on the
+ * compositor and costs the main thread nothing — the tap that navigates is
+ * never kept waiting by the animation that answers it.
  *
- * EVERYTHING HERE IS SIZED FOR A 320px SCREEN, which is five 64px columns.
- * That is the constraint that shapes the rest: the labels are one short word
- * and never wrap, the cells are a fixed height rather than growing to fit their
- * contents, and the raised circle is positioned against that fixed height so it
- * cannot push the label out of its own cell. An earlier version let the cell
- * size itself and the middle label collided with its neighbours.
+ * IT MOVES ON THE TAP, NOT ON THE ROUTE. Following the pathname alone meant
+ * the bubble sat still until the next page had been fetched and built — on a
+ * throttled phone, four seconds after the tap for the store's grid. Now a tap
+ * moves it at once and the route catches up; the slide runs on the
+ * compositor, so it stays smooth while the new page is being built under it.
  *
- * The basket is deliberately NOT here. It floats on every shopping page instead
- * (FloatingCart), which keeps it reachable while scrolling and frees this slot.
+ * The bubble also follows the two tabs that are not pages: it moves to
+ * Custom while the custom-design modal is open and to Account while the
+ * profile is, so every tap gets the same answer. On a page that is none of
+ * the five (a product link, the dashboard) the bubble shrinks away.
+ *
+ * Custom keeps its own colour — in the bar and as the bubble — because
+ * ordering a custom design is the thing this shop does that a catalogue
+ * cannot, and it should never read as just another tab.
+ *
+ * EVERYTHING HERE STILL FITS A 320px SCREEN: five ~59px cells inside the
+ * plate's margins, and only the active tab carries a label, so no label ever
+ * has to share a row with its neighbours.
+ *
+ * The basket is deliberately NOT here. It floats on every shopping page
+ * instead (FloatingCart), clear of the bubble.
  */
 export function MobileTabBar() {
-  const { t, wishlist, openCustom } = useStore();
+  const { t, wishlist, openCustom, customOpen } = useStore();
   const { user, ready } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
+  // The tab just tapped, until the route changes — from then on the route
+  // says where the bubble belongs. Cleared during render when the pathname
+  // moves (React's pattern for state that resets on a prop change), so a tap
+  // can't come back to life when Back returns to the page it was made on.
+  const [tapped, setTapped] = useState<number | null>(null);
+  const [tappedOn, setTappedOn] = useState(pathname);
+  if (tappedOn !== pathname) {
+    setTappedOn(pathname);
+    setTapped(null);
+  }
 
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const initial = user ? (user.name?.[0] ?? "؟").toUpperCase() : null;
 
-  /** One tab cell. Fixed height, so every slot agrees on its baseline. */
-  const tabClass = (active: boolean) =>
-    `tap relative flex h-14 flex-col items-center justify-center gap-1 px-0.5 transition ${
-      active ? "text-brand" : "text-ink-3 hover:text-ink-2"
-    }`;
-
-  /** Labels never wrap: at 320px a second line would eat the icon's row. */
-  const labelClass = "w-full truncate text-center text-[9px] font-bold leading-none";
-
-  const links: { href: string; key: DictKey; icon: React.ReactNode }[] = [
-    { href: "/", key: "nav.home", icon: <Home size={20} /> },
-    { href: "/store", key: "nav.store", icon: <Grid size={20} /> },
+  const tabs: {
+    key: DictKey;
+    label: DictKey;
+    /** in the bar */
+    icon: ReactNode;
+    /** in the bubble — white on colour */
+    orbIcon: ReactNode;
+    orb?: string;
+    href?: string;
+    onClick?: () => void;
+    tour?: string;
+    tint?: string;
+  }[] = [
+    {
+      key: "nav.home",
+      label: "nav.home",
+      href: "/",
+      icon: <Home size={22} />,
+      orbIcon: <Home size={21} />,
+    },
+    {
+      key: "nav.store",
+      label: "nav.store",
+      href: "/store",
+      icon: <Grid size={21} />,
+      orbIcon: <Grid size={20} />,
+    },
+    {
+      key: "custom.title",
+      label: "nav.custom",
+      onClick: openCustom,
+      icon: <Sparkles size={22} />,
+      orbIcon: <Sparkles size={21} />,
+      orb: CUSTOM_ORDER_COLOR,
+      tint: CUSTOM_ORDER_COLOR,
+    },
+    {
+      key: "nav.favorites",
+      label: "nav.favorites",
+      href: "/favorites",
+      tour: "favorites",
+      icon: (
+        <span className="relative">
+          <Heart size={22} />
+          {wishlist.length > 0 && (
+            <span
+              key={wishlist.length}
+              className="count-pop absolute -end-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[9px] font-bold text-white"
+            >
+              {wishlist.length}
+            </span>
+          )}
+        </span>
+      ),
+      orbIcon: <Heart size={21} filled />,
+    },
+    {
+      key: "auth.account",
+      label: "auth.account",
+      tour: "profile",
+      onClick: () => {
+        if (!ready) return;
+        if (user) setProfileOpen(true);
+        else router.push("/login");
+      },
+      icon: initial ? (
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-brand text-[11px] font-black text-white">
+          {initial}
+        </span>
+      ) : (
+        <User size={22} />
+      ),
+      orbIcon: initial ? (
+        <span className="text-[17px] font-black leading-none">{initial}</span>
+      ) : (
+        <User size={21} />
+      ),
+    },
   ];
+
+  const routeIndex =
+    pathname === "/"
+      ? 0
+      : pathname.startsWith("/store")
+        ? 1
+        : pathname.startsWith("/favorites")
+          ? 3
+          : pathname.startsWith("/login") || pathname.startsWith("/orders")
+            ? 4
+            : -1;
+  // Overlays first: while one is open, it is where the shopper is. Then a tap
+  // still on its way, then the page itself.
+  const active = customOpen ? 2 : profileOpen ? 4 : (tapped ?? routeIndex);
+
+  // Where the bubble sits while hidden: wherever it last was, so it shrinks in
+  // place instead of sliding home first.
+  const [lastActive, setLastActive] = useState(Math.max(active, 0));
+  if (active >= 0 && active !== lastActive) setLastActive(active);
+  const at = active >= 0 ? active : lastActive;
+  const current = tabs[at];
 
   return (
     <>
-      <nav
-        aria-label={t("aria.menu")}
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line-2 bg-surface/95 backdrop-blur-xl md:hidden"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      >
-        <div className="grid grid-cols-5">
-          {links.map((tab) => {
-            const active = isActive(tab.href);
-            return (
-              <Link key={tab.href} href={tab.href} className={tabClass(active)}>
-                {/* Keyed on the tab so React remounts it as the route changes
-                    and the underline draws itself in under the new tab. */}
-                {active && (
-                  <span
-                    key={tab.href}
-                    className="animate-draw-in absolute top-0 h-0.5 w-7 rounded-full bg-brand"
-                  />
-                )}
-                {tab.icon}
-                <span className={labelClass}>{t(tab.key)}</span>
+      <nav aria-label={t("aria.menu")} className="tabbar md:hidden">
+        {/* The glass, behind everything else — see .tabbar__plate. */}
+        <div aria-hidden="true" className="tabbar__plate" />
+
+        <div className="tabbar__row">
+          {tabs.map((tab, i) => {
+            const isActive = i === active;
+            const body = (
+              <>
+                <span className="tabbar__icon" style={tab.tint ? { color: tab.tint } : undefined}>
+                  {tab.icon}
+                </span>
+                <span className="tabbar__label" style={tab.tint ? { color: tab.tint } : undefined}>
+                  {t(tab.label)}
+                </span>
+              </>
+            );
+            const common = {
+              className: "tabbar__cell",
+              "data-active": isActive ? "" : undefined,
+              "data-tour": tab.tour,
+              "aria-label": t(tab.key),
+            };
+            return tab.href ? (
+              <Link
+                key={tab.key}
+                href={tab.href}
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => setTapped(i)}
+                {...common}
+              >
+                {body}
               </Link>
+            ) : (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={tab.onClick}
+                aria-pressed={isActive}
+                {...common}
+              >
+                {body}
+              </button>
             );
           })}
-
-          {/* Custom order — the raised middle slot.
-              The circle is absolutely positioned so it breaks out ABOVE the bar
-              without making the bar taller, and the ring in the surface colour
-              punches it out of the blurred strip instead of letting it sit on
-              top. 44px at -14px clears the label by a comfortable margin inside
-              the 56px cell; anything larger starts crowding its neighbours at
-              320px. */}
-          <button
-            type="button"
-            onClick={openCustom}
-            aria-label={t("custom.title")}
-            className="tap relative flex h-14 flex-col items-center justify-end pb-1.5 text-brand"
-          >
-            <span className="absolute -top-3.5 grid h-11 w-11 place-items-center rounded-full bg-brand text-white shadow-md ring-4 ring-surface transition hover:brightness-110">
-              <Sparkles size={20} />
-            </span>
-            <span className={labelClass}>{t("nav.custom")}</span>
-          </button>
-
-          {/* Favorites */}
-          <Link
-            href="/favorites"
-            data-tour="favorites"
-            className={tabClass(isActive("/favorites"))}
-          >
-            {isActive("/favorites") && (
-              <span className="animate-draw-in absolute top-0 h-0.5 w-7 rounded-full bg-brand" />
-            )}
-            <span className="relative">
-              <Heart size={20} filled={isActive("/favorites")} />
-              {wishlist.length > 0 && (
-                <span
-                  key={wishlist.length}
-                  className="count-pop absolute -end-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[9px] font-bold text-white"
-                >
-                  {wishlist.length}
-                </span>
-              )}
-            </span>
-            <span className={labelClass}>{t("nav.favorites")}</span>
-          </Link>
-
-          {/* Account — profile modal when signed in, login otherwise */}
-          <button
-            type="button"
-            onClick={() => {
-              if (!ready) return;
-              if (user) setProfileOpen(true);
-              else router.push("/login");
-            }}
-            data-tour="profile"
-            className={tabClass(isActive("/login"))}
-          >
-            {user ? (
-              <span className="grid h-5 w-5 place-items-center rounded-full bg-brand text-[10px] font-black text-white">
-                {(user.name?.[0] ?? "؟").toUpperCase()}
-              </span>
-            ) : (
-              <User size={20} />
-            )}
-            <span className={labelClass}>{t("auth.account")}</span>
-          </button>
         </div>
+
+        {/* After the row, so it paints over the tabs; pointer-events: none, so
+            taps still reach the tab underneath. */}
+        <span
+          aria-hidden="true"
+          className="tabbar__bubble"
+          data-hidden={active < 0 ? "" : undefined}
+          style={{ "--tab-i": at } as CSSProperties}
+        >
+          <span
+            className="tabbar__orb"
+            data-tint={current.orb ? "" : undefined}
+            style={{ "--orb-tint": CUSTOM_ORDER_COLOR } as CSSProperties}
+          >
+            <span className="tabbar__orb-tint" />
+            {/* Keyed per tab so the icon replays its arrival. */}
+            <span key={at} className="tabbar__orb-icon">
+              {current.orbIcon}
+            </span>
+          </span>
+        </span>
       </nav>
 
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
