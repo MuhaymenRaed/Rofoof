@@ -48,6 +48,8 @@ import {
   loadMoreOrdersAction,
   cancelOrderAdminAction,
 } from "@/lib/actions/orders";
+import { designMark, specSummary, type OrderItemSpec } from "@/lib/special";
+import { SheetToggle } from "@/components/special/sheet-toggle";
 import { usePaginatedList } from "@/lib/hooks/use-paginated-list";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -492,6 +494,12 @@ interface ArtworkGroup {
    * then unknowable per image, and the set says so instead of guessing.
    */
   mixedFinish: boolean;
+  /**
+   * A special order's line: one sticker sheet, or one run of medals, brooches
+   * or posters. Its designs are `urls`, in the same order, each with a number
+   * of copies (and a size, for medals) that the grid and the file names carry.
+   */
+  spec?: OrderItemSpec;
 }
 
 function OrderDetailsModal({
@@ -604,11 +612,37 @@ function OrderDetailsModal({
 
     // --- custom requests, one set per kind and finish (two waterproof sticker
     // requests merge, so "download the waterproof stickers" means all of them)
-    for (const it of order.items) {
+    //
+    // A special order is the exception: each of its lines is a job with its own
+    // counts, one sheet or one run, so each is a set of its own. Pooling two
+    // sheets would lose which sticker goes on which.
+    const nth = new Map<string, number>();
+    for (const [index, it] of order.items.entries()) {
       if (!it.customKind || it.customKind === "manual") continue;
       const kind = it.customKind;
       // A custom line's kind alone decides; there is no product to look up.
       const finish = orderItemFinish(it, undefined);
+      if (it.spec) {
+        const { spec } = it;
+        const job = spec.kind === "sticker" ? "sheet" : spec.kind;
+        const n = (nth.get(job) ?? 0) + 1;
+        nth.set(job, n);
+        push(
+          `special:${index}`,
+          () => ({
+            label: (lang === "ar" ? it.nameAr : it.nameEn) || it.nameAr,
+            folder: slug(spec.kind === "sticker" && spec.size ? `${job}-${n}-${spec.size}` : `${job}-${n}`, finish),
+            accent: CUSTOM_ORDER_COLOR,
+            ungrouped: false,
+            finish,
+            base: `special:${index}`,
+            mixedFinish: false,
+            spec,
+          }),
+          spec.designs.map((d) => d.url),
+        );
+        continue;
+      }
       push(
         `custom:${kind}:${finish ?? ""}`,
         () => ({
@@ -662,6 +696,8 @@ function OrderDetailsModal({
     // --- catalogue designs, one set per store category and finish (medals,
     // waterproof stickers, plain stickers…)
     for (const it of order.items) {
+      // Custom requests had their sets above; this is what came off the shelf.
+      if (it.customKind) continue;
       const url = itemImage(it);
       if (!url) continue;
       const product = getProduct(it.productId);
@@ -751,9 +787,10 @@ function OrderDetailsModal({
     const out: { item: OrderItem; replicas: number; total: number }[] = [];
     const seen = new Map<string, number>(); // dup key -> index in `out`
     for (const it of order.items) {
-      // Catalogue and manual lines already carry their own count in `qty`;
-      // only custom requests are folded.
-      if (qtyMeaning(it) !== "pieces") {
+      // Catalogue and manual lines already carry their own count in `qty`,
+      // and a special order's lines are numbered sheets that match the sets
+      // above; only classic custom requests are folded.
+      if (it.spec || qtyMeaning(it) !== "pieces") {
         out.push({ item: it, replicas: 1, total: it.lineTotal });
         continue;
       }
@@ -764,7 +801,7 @@ function OrderDetailsModal({
         it.manualTotal ?? "",
         it.unitPrice,
         it.qty,
-        it.customImages.join(" "),
+        it.customImages.join("\n"),
       ].join("|");
       const at = seen.get(key);
       if (at === undefined) {
@@ -807,7 +844,12 @@ function OrderDetailsModal({
     const out: ImageGroup[] = [];
     for (const g of sets) {
       if (what !== "print") {
-        out.push({ folder: many ? g.folder : bothHalves ? "designs" : "", urls: g.urls });
+        out.push({
+          folder: many ? g.folder : bothHalves ? "designs" : "",
+          urls: g.urls,
+          // The copies go in the file name, where they survive the download.
+          marks: g.spec?.designs.map((d) => `${d.size ? `${d.size}-` : ""}x${d.copies}`),
+        });
       }
       if (what !== "designs" && g.printUrls.length > 0) {
         out.push({
@@ -987,7 +1029,7 @@ function OrderDetailsModal({
                         admin reads before loading the vinyl. */}
                     <FinishChip finish={g.finish} long />
                     <span className="text-[11px] font-semibold text-ink-3">
-                      {g.urls.length} {t("dash.itemsLabel")}
+                      {g.spec ? specSummary(g.spec, t) : `${g.urls.length} ${t("dash.itemsLabel")}`}
                       {/* Several CUSTOM requests of one kind pooled into a set.
                           This used to read "· ×2", the notation for "make two
                           of these" — it is not: it is two separate requests
@@ -1043,9 +1085,16 @@ function OrderDetailsModal({
                         className="tap relative aspect-square overflow-hidden rounded-lg border border-line-2 transition hover:opacity-80"
                       >
                         <RetryImage src={url} alt="" fill sizes="72px" className="object-cover" />
+                        {/* How many of this design, on the design itself. */}
+                        {g.spec?.designs[i] && (
+                          <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[11px] font-black tabular-nums text-white">
+                            {designMark(g.spec.designs[i], t)}
+                          </span>
+                        )}
                       </a>
                     ))}
                   </div>
+                  {g.spec && <SheetToggle spec={g.spec} />}
 
                   {/* The production masters for this set, under the pictures
                       they belong to. The customer's own tracking page shows the
@@ -1278,6 +1327,8 @@ function OrderDetailsModal({
                */
               const custom = qtyMeaning(it) === "pieces";
               const pieces = custom ? it.qty : 1;
+              // A special order's line says what to make in its own words
+              // (stickers on the sheet, medals by size), never as a multiple.
               const copies = custom ? replicas : it.qty;
               const multiple = copies > 1;
               return (
@@ -1328,7 +1379,7 @@ function OrderDetailsModal({
                     )}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-bold text-ink">
+                    <span className="line-clamp-2 font-bold text-ink">
                       {itemName}
                       {variant && <span className="font-semibold text-ink-3"> — {variant}</span>}
                     </span>
@@ -1344,7 +1395,7 @@ function OrderDetailsModal({
                         title={t("dash.piecesTitle")}
                         className="rounded-md bg-violet-500/12 px-2 py-0.5 text-[12px] font-black tabular-nums text-violet-600"
                       >
-                        {pieces} {t("dash.piecesChip")}
+                        {it.spec ? specSummary(it.spec, t) : `${pieces} ${t("dash.piecesChip")}`}
                       </span>
                       {/* HOW MANY of it to make. The only number on the row that
                           is ever brand-red, so red on this row always means the

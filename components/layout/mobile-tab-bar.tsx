@@ -11,8 +11,8 @@ import { CUSTOM_ORDER_COLOR } from "@/lib/products";
 import type { DictKey } from "@/lib/i18n";
 
 /**
- * App-style bottom navigation for phones (hidden ≥ md): Home, Store, the
- * custom-order button, Favorites, Account.
+ * App-style bottom navigation for phones (hidden ≥ md): Home, Store, Special
+ * orders, Favorites, Account.
  *
  * A FLOATING PLATE WITH A TRAVELLING BUBBLE. The plate is a rounded pane of
  * glass off the bottom edge; the active tab is lifted out of it into a round
@@ -28,14 +28,13 @@ import type { DictKey } from "@/lib/i18n";
  * moves it at once and the route catches up; the slide runs on the
  * compositor, so it stays smooth while the new page is being built under it.
  *
- * The bubble also follows the two tabs that are not pages: it moves to
- * Custom while the custom-design modal is open and to Account while the
- * profile is, so every tap gets the same answer. On a page that is none of
- * the five (a product link, the dashboard) the bubble shrinks away.
+ * The bubble also moves to Account while the profile window is open, which is
+ * not a page, so every tap gets the same answer. On a page that is none of the
+ * five (a product link, the dashboard) the bubble shrinks away.
  *
- * Custom keeps its own colour — in the bar and as the bubble — because
- * ordering a custom design is the thing this shop does that a catalogue
- * cannot, and it should never read as just another tab.
+ * Special orders keeps its own colour — in the bar and as the bubble — because
+ * making something from your own pictures is the thing this shop does that a
+ * catalogue cannot, and it should never read as just another tab.
  *
  * EVERYTHING HERE STILL FITS A 320px SCREEN: five ~59px cells inside the
  * plate's margins, and only the active tab carries a label, so no label ever
@@ -45,7 +44,7 @@ import type { DictKey } from "@/lib/i18n";
  * instead (FloatingCart), clear of the bubble.
  */
 export function MobileTabBar() {
-  const { t, wishlist, openCustom, customOpen } = useStore();
+  const { t, wishlist } = useStore();
   const { user, ready } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -64,7 +63,9 @@ export function MobileTabBar() {
   const initial = user ? (user.name?.[0] ?? "؟").toUpperCase() : null;
 
   const tabs: {
+    /** the full name, for a screen reader */
     key: DictKey;
+    /** the short one, under the bubble */
     label: DictKey;
     /** in the bar */
     icon: ReactNode;
@@ -91,9 +92,9 @@ export function MobileTabBar() {
       orbIcon: <Grid size={20} />,
     },
     {
-      key: "custom.title",
-      label: "nav.custom",
-      onClick: openCustom,
+      key: "special.page.title",
+      label: "nav.special",
+      href: "/special",
       icon: <Sparkles size={22} />,
       orbIcon: <Sparkles size={21} />,
       orb: CUSTOM_ORDER_COLOR,
@@ -146,16 +147,18 @@ export function MobileTabBar() {
   const routeIndex =
     pathname === "/"
       ? 0
-      : pathname.startsWith("/store")
+      : pathname.startsWith("/store") || pathname.startsWith("/section/")
         ? 1
-        : pathname.startsWith("/favorites")
-          ? 3
-          : pathname.startsWith("/login") || pathname.startsWith("/orders")
-            ? 4
-            : -1;
-  // Overlays first: while one is open, it is where the shopper is. Then a tap
-  // still on its way, then the page itself.
-  const active = customOpen ? 2 : profileOpen ? 4 : (tapped ?? routeIndex);
+        : pathname.startsWith("/special")
+          ? 2
+          : pathname.startsWith("/favorites")
+            ? 3
+            : pathname.startsWith("/login") || pathname.startsWith("/orders")
+              ? 4
+              : -1;
+  // The profile window first: while it is open, it is where the shopper is.
+  // Then a tap still on its way, then the page itself.
+  const active = profileOpen ? 4 : (tapped ?? routeIndex);
 
   // Where the bubble sits while hidden: wherever it last was, so it shrinks in
   // place instead of sliding home first.

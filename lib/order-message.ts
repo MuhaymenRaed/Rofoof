@@ -2,6 +2,7 @@ import { translate, type Lang } from "./i18n";
 import { formatPrice } from "./format";
 import { provinceLabelKey } from "./provinces";
 import { type Order } from "./products";
+import { specSummary } from "./special";
 
 /**
  * Most line items to spell out before summarising the rest.
@@ -41,9 +42,12 @@ function itemLine(item: Order["items"][number], lang: Lang): string {
   const notes: string[] = [];
   if (item.freeQty > 0) notes.push(`${item.freeQty} ${t("wa.free")}`);
   if (item.waterproof) notes.push(t("wa.waterproof"));
-  // A custom request's piece count IS its image count, so say so — it's the
+  // A special order says what was ordered: stickers on the sheet, medals by
+  // size. For a classic custom request the piece count IS its image count, the
   // number the customer recognises from what they uploaded.
-  if (item.customImages.length > 0) {
+  if (item.spec) {
+    notes.push(specSummary(item.spec, t));
+  } else if (item.customImages.length > 0) {
     notes.push(`${item.customImages.length} ${t("wa.customImages")}`);
   }
   // The kind is deliberately NOT repeated here: a custom line's stored name is

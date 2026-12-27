@@ -419,12 +419,41 @@ export const Refresh = (p: IconProps) => (
   </Base>
 );
 
-/**
- * Elegant stroke icons for the three custom-request types — shared by the
- * request modal and the admin pricing editor so they never diverge.
- */
+/** Key ring with a hanging tag — medals, which in this shop are keychains. */
+export const Keychain = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="8" cy="6.5" r="4" />
+    <path d="M10.8 9.3 13 11.5" />
+    <rect x="11.5" y="11" width="9" height="10" rx="2.4" />
+    <path d="M16 13.2v.01" />
+  </Base>
+);
+
+/** A speaker with sound waves, or crossed out — section music on and off. */
+export const Sound = ({ muted, ...p }: IconProps & { muted?: boolean }) => (
+  <Base {...p}>
+    <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4Z" />
+    {muted ? (
+      <path d="m15.5 9.5 5 5M20.5 9.5l-5 5" />
+    ) : (
+      <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />
+    )}
+  </Base>
+);
+
+/** A megaphone — a message from the shop. */
+export const Megaphone = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M4 10v4a1.5 1.5 0 0 0 1.5 1.5H8L18 19V5L8 8.5H5.5A1.5 1.5 0 0 0 4 10Z" />
+    <path d="M8 15.5 9.5 20h2.5l-1.4-4M20.5 10.5a2.5 2.5 0 0 1 0 3" />
+  </Base>
+);
+
+/** One icon per custom product type, shared by the shop and the dashboard so
+ *  they never diverge. */
 export const CUSTOM_TYPE_ICON = {
   brooch: Award,
   sticker: Sticker,
   poster: Photo,
+  medal: Keychain,
 } as const;

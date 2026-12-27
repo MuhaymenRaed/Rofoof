@@ -4,13 +4,15 @@ import { SectionTitle } from "@/components/ui/section-title";
 import { FeaturedSection } from "@/components/home/featured-section";
 import { DeliveryNotice } from "@/components/home/delivery-notice";
 import { HomeNote } from "@/components/home/home-note";
-import { SeasonIntro } from "@/components/season/snow-field";
+import { SectionStrip } from "@/components/sections/section-strip";
 import {
   getProducts,
   getBestSellerCounts,
+  getCategories,
   getFeaturedGroups,
   getSiteSettings,
 } from "@/lib/data/catalog";
+import { sectionCovers } from "@/lib/sections";
 import type { Product } from "@/lib/products";
 
 /**
@@ -25,11 +27,12 @@ const RAIL_SIZE = 4;
 // (revalidateTag("products")) or when an order is placed (revalidateTag("sales")).
 
 export default async function HomePage() {
-  const [products, sold, featuredGroups, siteSettings] = await Promise.all([
+  const [products, sold, featuredGroups, siteSettings, categories] = await Promise.all([
     getProducts(),
     getBestSellerCounts(),
     getFeaturedGroups(),
     getSiteSettings(),
+    getCategories(),
   ]);
 
   // "الأكثر طلباً" — ranked by units actually ordered. Before the store has any
@@ -37,6 +40,7 @@ export default async function HomePage() {
   const ranked = [...products]
     .map((p) => ({ p, units: sold[p.id] ?? 0 }))
     .sort((a, b) => b.units - a.units || b.p.order - a.p.order);
+  const covers = sectionCovers(categories, ranked.map((r) => r.p));
   const hasSales = ranked.some((r) => r.units > 0);
   const bestsellers = (
     hasSales ? ranked.filter((r) => r.units > 0) : ranked.filter((r) => r.p.badge === "bestseller")
@@ -64,10 +68,6 @@ export default async function HomePage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-      {/* The season's welcome flurry, once per visit. Renders nothing on the
-          server and nothing at all when no season is on. */}
-      <SeasonIntro />
-
       <Hero />
 
       {/* The admin's message — written in place with the pen on this page, or
@@ -82,6 +82,8 @@ export default async function HomePage() {
           <DeliveryNotice />
         </div>
       )}
+
+      {covers.length > 0 && <SectionStrip covers={covers} />}
 
       {bestsellers.length > 0 && (
         <>

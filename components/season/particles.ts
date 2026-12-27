@@ -22,24 +22,6 @@ export function readFxTier(): FxTier {
   return cores <= 4 && memory <= 4 ? "low" : "full";
 }
 
-/**
- * Run `fn` once the browser has nothing better to do — after hydration and the
- * first paint, so decoration never competes with the page for its first second.
- * The timeout is the cap: a phone that is never idle still gets snow.
- */
-export function whenIdle(fn: () => void, timeout = 1500): () => void {
-  const w = window as Window & {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-    cancelIdleCallback?: (id: number) => void;
-  };
-  if (w.requestIdleCallback) {
-    const id = w.requestIdleCallback(fn, { timeout });
-    return () => w.cancelIdleCallback?.(id);
-  }
-  const id = window.setTimeout(fn, 350);
-  return () => window.clearTimeout(id);
-}
-
 /** Where the particles fall, which sets how many, how big, and how fast. */
 export type FieldRole = "page" | "hero" | "intro";
 
@@ -96,6 +78,8 @@ export function particleCount(role: FieldRole, tier: Exclude<FxTier, "off">, wid
 
 const CANDY: ReadonlySet<ParticleKind> = new Set(["cane", "peppermint", "candy"]);
 export const isCandy = (k: ParticleKind) => CANDY.has(k);
+/** Shapes with their own colours: they don't glint, and they turn less. */
+export const isSolid = (k: ParticleKind) => k === "image" || CANDY.has(k);
 
 /**
  * One particle, as plain numbers. Rendered once (position and size), then
@@ -103,6 +87,8 @@ export const isCandy = (k: ParticleKind) => CANDY.has(k);
  */
 export interface Particle {
   kind: ParticleKind;
+  /** the admin's PNG, for kind "image" */
+  src?: string;
   /** alternate snow colour */
   alt: boolean;
   /** inline-start position, % of the field's width */
@@ -136,6 +122,10 @@ const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.le
 function sizeFor(kind: ParticleKind, role: FieldRole): number {
   const big = role === "intro";
   switch (kind) {
+    // The admin's own shapes. Drawn a little larger than snow, because a tiny
+    // logo or pumpkin is only a smudge — still small enough to stay background.
+    case "image":
+      return big ? rand(24, 40) : role === "hero" ? rand(14, 22) : rand(16, 26);
     case "sparkle":
       return big ? rand(10, 16) : rand(6, 10);
     case "dot":
@@ -154,11 +144,16 @@ function sizeFor(kind: ParticleKind, role: FieldRole): number {
  * A field's worth of particles. Random once, at mount; from then on the
  * compositor owns them and no script touches them again.
  */
-export function makeParticles(kinds: ParticleKind[], count: number, role: FieldRole): Particle[] {
+export function makeParticles(
+  shapes: { kinds: ParticleKind[] } | { images: string[] },
+  count: number,
+  role: FieldRole,
+): Particle[] {
   const out: Particle[] = [];
   for (let i = 0; i < count; i++) {
-    const kind = pick(kinds);
-    const candy = isCandy(kind);
+    const src = "images" in shapes ? pick(shapes.images) : undefined;
+    const kind: ParticleKind = "images" in shapes ? "image" : pick(shapes.kinds);
+    const candy = isSolid(kind);
     const size = sizeFor(kind, role);
     // Spread across the width in even lanes with jitter, so the snow never
     // clumps on one side the way pure randomness sometimes does.
@@ -188,13 +183,15 @@ export function makeParticles(kinds: ParticleKind[], count: number, role: FieldR
       delay = -rand(0, fall);
       drift = rand(-40, 40);
       spin = rand(40, 160) * sign();
-      opacity = kind === "sparkle" ? rand(0.6, 0.95) : rand(0.45, 0.85);
+      opacity =
+        kind === "sparkle" ? rand(0.6, 0.95) : kind === "image" ? rand(0.7, 0.95) : rand(0.45, 0.85);
     }
     const swayT = rand(2600, 5200);
     const twinkleT = rand(2600, 5600);
 
     out.push({
       kind,
+      ...(src ? { src } : {}),
       alt: Math.random() < 0.3,
       x,
       size,
@@ -313,10 +310,10 @@ export function animateParticles(
     anims.push(
       el.animate(flight, { duration: p.fall, delay: p.delay, iterations: Infinity, easing: "linear" }),
     );
-    if (isCandy(p.kind)) {
-      // Sweets keep their colours and don't flicker — a twinkling candy cane
-      // is a faulty one.
-      el.style.opacity = "1";
+    if (isSolid(p.kind)) {
+      // Sweets and the admin's own shapes keep their colours and don't
+      // flicker — a twinkling candy cane is a faulty one.
+      el.style.opacity = String(p.kind === "image" ? p.opacity : 1);
     } else {
       const o = p.opacity;
       anims.push(

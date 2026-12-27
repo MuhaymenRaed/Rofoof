@@ -33,6 +33,12 @@ export interface OrderNotification {
   deliveryFee?: number;
   itemCount: number;
   /**
+   * What a special order asks for, one entry per line ("ستكرات — ورقة كبيرة 1:
+   * 24 ستكر"), so whoever reads the alert knows what to make before opening
+   * the dashboard. Absent on every other order.
+   */
+  specials?: string[];
+  /**
    * The discount the CART promised, when it disagrees with the one the database
    * actually applied. Set only on a mismatch — see placeOrderAction — so this
    * line is absent from every healthy alert and impossible to miss on a broken
@@ -126,6 +132,9 @@ function formatOrderMessage(order: OrderNotification): string {
     lines.push(`📝 *ملاحظات:* ${escapeMarkdown(order.notes.trim())}`);
   }
   lines.push(`🧾 *عدد القطع:* ${order.itemCount}`);
+  if (order.specials?.length) {
+    lines.push("✨ *طلب خاص:*", ...order.specials.map((s) => `   • ${escapeMarkdown(s)}`));
+  }
   lines.push(...moneyLines(order, "المجموع مع التوصيل"));
   return lines.join("\n");
 }

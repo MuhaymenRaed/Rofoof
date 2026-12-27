@@ -31,8 +31,10 @@ const TONE: Record<
     pill: string;
   }
 > = {
+  // The panels' tints are see-through, so they sit on a solid page colour: the
+  // falling shapes pass behind the filters, not through their text.
   brand: {
-    panel: "border-brand-line bg-brand-soft",
+    panel: "border-brand-line bg-bg bg-[linear-gradient(var(--brand-soft),var(--brand-soft))]",
     mark: "bg-brand text-white",
     chipOn: "border-brand bg-brand text-white shadow-sm",
     chipOff:
@@ -47,7 +49,7 @@ const TONE: Record<
   // accent-2-ink rather than white: the accent is a LIGHT blue in dark mode, so
   // white-on-blue would be about 2:1 there. See app/globals.css.
   sky: {
-    panel: "border-accent-2-line bg-accent-2-soft",
+    panel: "border-accent-2-line bg-bg bg-[linear-gradient(var(--accent-2-soft),var(--accent-2-soft))]",
     mark: "bg-accent-2 text-accent-2-ink",
     chipOn: "border-accent-2 bg-accent-2 text-accent-2-ink shadow-sm",
     chipOff:

@@ -53,6 +53,11 @@ export function r2PublicUrl(key: string): string {
   return `${r2PublicBase()}/${key.replace(/^\/+/, "")}`;
 }
 
+/** Whether a URL points into our own storage: the only media an admin may save. */
+export function isR2Url(url: string): boolean {
+  return url.startsWith(`${r2PublicBase()}/`) && !url.includes("..");
+}
+
 let client: S3Client | null = null;
 
 /**

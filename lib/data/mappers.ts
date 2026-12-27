@@ -1,5 +1,6 @@
 import "server-only";
 import { coverImageOf } from "@/lib/products";
+import { parseSpec } from "@/lib/special";
 import type {
   Product,
   ProductItem,
@@ -192,6 +193,11 @@ export function mapOffer(row: OfferRowLike): Offer {
 /** An orders row joined with its items. */
 export type OrderRowWithItems = OrderRow & { order_items?: OrderItemRow[] | null };
 
+/** `orders.custom_type` names only the first custom line. For stickers and
+ *  medals in one basket that label is wrong, and no label is better. */
+const mixedKinds = (items: OrderRowWithItems["order_items"]) =>
+  new Set(items?.map((i) => i.custom_kind).filter((k) => k && k !== "manual")).size > 1;
+
 export function mapOrder(row: OrderRowWithItems): Order {
   return {
     code: row.code,
@@ -226,6 +232,7 @@ export function mapOrder(row: OrderRowWithItems): Order {
       // showing none — the admin downloads these to print them.
       customImages: i.custom_images ?? [],
       customKind: (i.custom_kind ?? undefined) as OrderItem["customKind"],
+      spec: parseSpec(i.custom_spec) ?? undefined,
       manualTotal: i.manual_total ?? undefined,
     })),
     subtotal: row.subtotal,
@@ -233,7 +240,7 @@ export function mapOrder(row: OrderRowWithItems): Order {
     deliveryFee: row.delivery_fee,
     total: row.total,
     isCustom: row.is_custom ?? false,
-    customType: (row.custom_type ?? undefined) as Order["customType"],
+    customType: mixedKinds(row.order_items) ? undefined : ((row.custom_type ?? undefined) as Order["customType"]),
     customImages: row.custom_images ?? [],
     customWaterproof: row.custom_waterproof ?? false,
   };

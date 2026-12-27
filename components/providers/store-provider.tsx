@@ -26,6 +26,14 @@ import type {
 } from "@/lib/products";
 import { stockCeilingFor } from "@/lib/products";
 import {
+  legacySpecialProducts,
+  specialLineTotal,
+  specialLineUnits,
+  type SpecialCartLine,
+  type SpecialProduct,
+} from "@/lib/special";
+import type { SectionStyle } from "@/lib/sections";
+import {
   customRequestTotal,
   linePricing,
   volumeUnitPrice,
@@ -133,8 +141,9 @@ interface StoreContextValue {
   /** Acknowledge the removal notice. */
   clearRemovedLines: () => void;
   /**
-   * Drop every line carrying this product id or design uuid. Called when
-   * checkout itself reports one as unavailable — see placeOrderAction.
+   * Drop every line carrying this product id, design uuid or special-product
+   * id. Called when checkout itself reports one as unavailable — see
+   * placeOrderAction.
    */
   dropUnavailable: (id: string) => boolean;
   /** custom design requests queued in the cart alongside products */
@@ -145,6 +154,10 @@ interface StoreContextValue {
   manualOrders: ManualCartOrder[];
   addManualOrder: (order: Omit<ManualCartOrder, "id">) => void;
   removeManualOrder: (id: string) => void;
+  /** special orders (/special) queued in the cart */
+  specialOrders: SpecialCartLine[];
+  addSpecialOrder: (line: Omit<SpecialCartLine, "id">) => void;
+  removeSpecialOrder: (id: string) => void;
   // wishlist
   wishlist: string[];
   isWished: (id: string) => boolean;
@@ -157,11 +170,16 @@ interface StoreContextValue {
   quickView: Product | null;
   openQuickView: (id: string) => void;
   closeQuickView: () => void;
-  // custom design request modal
+  /** classic per-image prices, still used by the fallback special products */
   customPricing: CustomPricing[];
-  customOpen: boolean;
-  openCustom: () => void;
-  closeCustom: () => void;
+  /**
+   * What /special offers: the admin's special products, or the classic custom
+   * requests while there are none (see legacySpecialProducts).
+   */
+  specialProducts: SpecialProduct[];
+  getSpecial: (id: string) => SpecialProduct | undefined;
+  /** each section's banner, falling shapes and music, by section code */
+  sectionStyles: Record<string, SectionStyle>;
   // admin-only manual order modal
   manualOpen: boolean;
   openManual: () => void;
@@ -195,13 +213,13 @@ type ActionsValue = Pick<
   | "removeCustomRequest"
   | "addManualOrder"
   | "removeManualOrder"
+  | "addSpecialOrder"
+  | "removeSpecialOrder"
   | "toggleWish"
   | "openCart"
   | "closeCart"
   | "openQuickView"
   | "closeQuickView"
-  | "openCustom"
-  | "closeCustom"
   | "openManual"
   | "closeManual"
   | "setAnnouncementSettings"
@@ -223,6 +241,9 @@ type CatalogValue = Pick<
   | "volumeTiers"
   | "siteSettings"
   | "customPricing"
+  | "specialProducts"
+  | "getSpecial"
+  | "sectionStyles"
   | "now"
   | "getProduct"
   | "categoryLabel"
@@ -236,6 +257,7 @@ type CartValue = Pick<
   | "cart"
   | "customRequests"
   | "manualOrders"
+  | "specialOrders"
   | "cartCount"
   | "cartSubtotal"
   | "pricingFor"
@@ -246,7 +268,7 @@ type CartValue = Pick<
 type WishlistValue = Pick<StoreContextValue, "wishlist" | "isWished">;
 
 /** Overlay flags. Separated from the openers, which are stable actions. */
-type UiValue = Pick<StoreContextValue, "cartOpen" | "quickView" | "customOpen" | "manualOpen">;
+type UiValue = Pick<StoreContextValue, "cartOpen" | "quickView" | "manualOpen">;
 
 const ActionsContext = createContext<ActionsValue | null>(null);
 const CatalogContext = createContext<CatalogValue | null>(null);
@@ -288,7 +310,13 @@ const LS = {
   wish: "rofoof.wish",
   custom: "rofoof.custom",
   manual: "rofoof.manual",
+  special: "rofoof.special",
 };
+
+// Stable defaults: a fresh [] or {} per render would change the catalogue
+// context's identity and re-render every card on the page.
+const NO_SPECIALS: SpecialProduct[] = [];
+const NO_STYLES: Record<string, SectionStyle> = {};
 
 export function StoreProvider({
   children,
@@ -301,6 +329,8 @@ export function StoreProvider({
   volumeTiers,
   siteSettings: serverSettings,
   customPricing,
+  specialProducts: liveSpecials = NO_SPECIALS,
+  sectionStyles = NO_STYLES,
   initialAnnouncement,
 }: {
   children: ReactNode;
@@ -313,6 +343,8 @@ export function StoreProvider({
   volumeTiers: VolumeTier[];
   siteSettings: SiteSettings;
   customPricing: CustomPricing[];
+  specialProducts?: SpecialProduct[];
+  sectionStyles?: Record<string, SectionStyle>;
   initialAnnouncement: AnnouncementSettings | null;
 }) {
   const { user } = useAuth();
@@ -322,16 +354,17 @@ export function StoreProvider({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customRequests, setCustomRequests] = useState<CustomCartRequest[]>([]);
   const [manualOrders, setManualOrders] = useState<ManualCartOrder[]>([]);
+  const [specialOrders, setSpecialOrders] = useState<SpecialCartLine[]>([]);
   const [removedLines, setRemovedLines] = useState<RemovedCartLine[]>([]);
   /** Latest cart, readable from a stable callback without widening its deps. */
   const cartRef = useRef<CartLine[]>([]);
+  const specialRef = useRef<SpecialCartLine[]>([]);
   const [wishlist, setWishlist] = useState<string[]>([]);
   // Latest wishlist without making every consumer re-subscribe — lets the DB
   // sync read current state without living inside a state updater.
   const wishlistRef = useRef<string[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [quickViewId, setQuickViewId] = useState<string | null>(null);
-  const [customOpen, setCustomOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [ann, setAnn] = useState<AnnouncementSettings>(
     initialAnnouncement ?? { ar: "", en: "", active: false },
@@ -340,6 +373,15 @@ export function StoreProvider({
 
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const getProduct = useCallback((id: string) => productMap.get(id), [productMap]);
+
+  // The admin's special products, or the classic requests until there is one —
+  // so a custom design can always be ordered (lib/special.ts).
+  const specialProducts = useMemo(
+    () => (liveSpecials.length > 0 ? liveSpecials : legacySpecialProducts(customPricing)),
+    [liveSpecials, customPricing],
+  );
+  const specialMap = useMemo(() => new Map(specialProducts.map((p) => [p.id, p])), [specialProducts]);
+  const getSpecial = useCallback((id: string) => specialMap.get(id), [specialMap]);
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.code, c])), [categories]);
 
@@ -352,11 +394,13 @@ export function StoreProvider({
       const storedWish = localStorage.getItem(LS.wish);
       const storedCustom = localStorage.getItem(LS.custom);
       const storedManual = localStorage.getItem(LS.manual);
+      const storedSpecial = localStorage.getItem(LS.special);
       if (storedLang) setLang(storedLang);
       if (storedCart) setCart(JSON.parse(storedCart));
       if (storedWish) setWishlist(JSON.parse(storedWish));
       if (storedCustom) setCustomRequests(JSON.parse(storedCustom));
       if (storedManual) setManualOrders(JSON.parse(storedManual));
+      if (storedSpecial) setSpecialOrders(JSON.parse(storedSpecial));
     } catch {
       /* ignore */
     }
@@ -409,6 +453,21 @@ export function StoreProvider({
       }),
     ]);
   }, [cart, products, productMap]);
+
+  // The same promise for special orders: one whose product the admin has since
+  // hidden can't be placed, so it leaves the basket and says so. Only against a
+  // list that actually loaded — an empty one is a failed read or a shop with no
+  // special product, and neither is a reason to empty anybody's basket.
+  useEffect(() => {
+    if (liveSpecials.length === 0) return;
+    const gone = specialOrders.filter((l) => !specialMap.has(l.specialId));
+    if (gone.length === 0) return;
+    setSpecialOrders((prev) => prev.filter((l) => specialMap.has(l.specialId)));
+    setRemovedLines((prev) => [
+      ...prev,
+      ...gone.map((l) => ({ nameAr: l.nameAr, nameEn: l.nameEn || l.nameAr })),
+    ]);
+  }, [specialOrders, liveSpecials.length, specialMap]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // --- real clock, once we're past the prerender (see `now` on the context).
@@ -450,6 +509,12 @@ export function StoreProvider({
     } catch {}
   }, [manualOrders]);
   useEffect(() => {
+    specialRef.current = specialOrders;
+    try {
+      localStorage.setItem(LS.special, JSON.stringify(specialOrders));
+    } catch {}
+  }, [specialOrders]);
+  useEffect(() => {
     wishlistRef.current = wishlist;
     try {
       localStorage.setItem(LS.wish, JSON.stringify(wishlist));
@@ -487,10 +552,14 @@ export function StoreProvider({
         // for whoever uses this browser next — and place_order would refuse it
         // anyway, leaving them with a cart that can't be checked out.
         setManualOrders([]);
+        // Special orders carry this person's own pictures, and may carry a
+        // price only an admin can use.
+        setSpecialOrders([]);
         try {
           localStorage.removeItem(LS.wish);
           localStorage.removeItem(LS.cart);
           localStorage.removeItem(LS.manual);
+          localStorage.removeItem(LS.special);
         } catch {}
       }
       return;
@@ -635,14 +704,17 @@ export function StoreProvider({
     // setCart callback would run twice under StrictMode's double-invoke and
     // report one removal as two.
     const gone = cartRef.current.filter((l) => l.id === id || l.itemId === id);
-    if (gone.length === 0) return false;
+    const goneSpecials = specialRef.current.filter((l) => l.specialId === id);
+    if (gone.length === 0 && goneSpecials.length === 0) return false;
     setCart((prev) => prev.filter((l) => l.id !== id && l.itemId !== id));
+    setSpecialOrders((prev) => prev.filter((l) => l.specialId !== id));
     setRemovedLines((prev) => [
       ...prev,
       ...gone.map((l) => {
         const p = productMap.get(l.id);
         return { nameAr: p?.nameAr ?? null, nameEn: p?.nameEn ?? null };
       }),
+      ...goneSpecials.map((l) => ({ nameAr: l.nameAr, nameEn: l.nameEn || l.nameAr })),
     ]);
     return true;
   }, [productMap]);
@@ -655,6 +727,14 @@ export function StoreProvider({
     setCart([]);
     setCustomRequests([]);
     setManualOrders([]);
+    setSpecialOrders([]);
+  }, []);
+
+  const addSpecialOrder = useCallback((line: Omit<SpecialCartLine, "id">) => {
+    setSpecialOrders((prev) => [...prev, { ...line, id: crypto.randomUUID() }]);
+  }, []);
+  const removeSpecialOrder = useCallback((id: string) => {
+    setSpecialOrders((prev) => prev.filter((l) => l.id !== id));
   }, []);
 
   const addCustomRequest = useCallback((req: Omit<CustomCartRequest, "id">) => {
@@ -707,8 +787,6 @@ export function StoreProvider({
   const closeCart = useCallback(() => setCartOpen(false), []);
   const openQuickView = useCallback((id: string) => setQuickViewId(id), []);
   const closeQuickView = useCallback(() => setQuickViewId(null), []);
-  const openCustom = useCallback(() => setCustomOpen(true), []);
-  const closeCustom = useCallback(() => setCustomOpen(false), []);
   const openManual = useCallback(() => setManualOpen(true), []);
   const closeManual = useCallback(() => setManualOpen(false), []);
 
@@ -766,15 +844,17 @@ export function StoreProvider({
     () =>
       cart.reduce((n, l) => n + l.qty, 0) +
       customRequests.reduce((n, r) => n + r.images.length, 0) +
-      manualOrders.length,
-    [cart, customRequests, manualOrders],
+      manualOrders.length +
+      specialOrders.reduce((n, l) => n + specialLineUnits(l), 0),
+    [cart, customRequests, manualOrders, specialOrders],
   );
   const cartSubtotal = useMemo(
     () =>
       cart.reduce((sum, l) => sum + pricingFor(l).total, 0) +
       customRequests.reduce((sum, r) => sum + customRequestTotal(r), 0) +
-      manualOrders.reduce((sum, m) => sum + m.price, 0),
-    [cart, customRequests, manualOrders, pricingFor],
+      manualOrders.reduce((sum, m) => sum + m.price, 0) +
+      specialOrders.reduce((sum, l) => sum + specialLineTotal(l, specialMap.get(l.specialId)), 0),
+    [cart, customRequests, manualOrders, specialOrders, specialMap, pricingFor],
   );
   const quickView = quickViewId ? productMap.get(quickViewId) ?? null : null;
 
@@ -803,13 +883,13 @@ export function StoreProvider({
       removeCustomRequest,
       addManualOrder,
       removeManualOrder,
+      addSpecialOrder,
+      removeSpecialOrder,
       toggleWish,
       openCart,
       closeCart,
       openQuickView,
       closeQuickView,
-      openCustom,
-      closeCustom,
       openManual,
       closeManual,
       setAnnouncementSettings,
@@ -830,13 +910,13 @@ export function StoreProvider({
       removeCustomRequest,
       addManualOrder,
       removeManualOrder,
+      addSpecialOrder,
+      removeSpecialOrder,
       toggleWish,
       openCart,
       closeCart,
       openQuickView,
       closeQuickView,
-      openCustom,
-      closeCustom,
       openManual,
       closeManual,
       setAnnouncementSettings,
@@ -858,6 +938,9 @@ export function StoreProvider({
       volumeTiers,
       siteSettings,
       customPricing,
+      specialProducts,
+      getSpecial,
+      sectionStyles,
       now,
       getProduct,
       categoryLabel,
@@ -877,6 +960,9 @@ export function StoreProvider({
       volumeTiers,
       siteSettings,
       customPricing,
+      specialProducts,
+      getSpecial,
+      sectionStyles,
       now,
       getProduct,
       categoryLabel,
@@ -890,6 +976,7 @@ export function StoreProvider({
       cart,
       customRequests,
       manualOrders,
+      specialOrders,
       cartCount,
       cartSubtotal,
       pricingFor,
@@ -899,6 +986,7 @@ export function StoreProvider({
       cart,
       customRequests,
       manualOrders,
+      specialOrders,
       cartCount,
       cartSubtotal,
       pricingFor,
@@ -912,8 +1000,8 @@ export function StoreProvider({
   );
 
   const ui = useMemo<UiValue>(
-    () => ({ cartOpen, quickView, customOpen, manualOpen }),
-    [cartOpen, quickView, customOpen, manualOpen],
+    () => ({ cartOpen, quickView, manualOpen }),
+    [cartOpen, quickView, manualOpen],
   );
 
   // Nesting order is irrelevant to correctness — they're independent — but the

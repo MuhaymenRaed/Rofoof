@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useStore } from "@/components/providers/store-provider";
 import { StatusPill } from "@/components/ui/status-pill";
-import { Phone } from "@/components/icons";
+import { Megaphone, Phone } from "@/components/icons";
 import { usePaginatedList } from "@/lib/hooks/use-paginated-list";
 import { loadMoreCustomersAction } from "@/lib/actions/dashboard";
 import type { DashboardCustomer } from "@/lib/data/dashboard";
@@ -69,6 +70,13 @@ export function CustomersView({
                     </span>
                   )}
                 </span>
+                <Link
+                  href={`/dashboard/notifications?to=${c.id}`}
+                  aria-label={`${t("dash.notif.write")}: ${name}`}
+                  className="tap grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line text-ink-2 transition hover:border-brand hover:bg-brand-soft hover:text-brand"
+                >
+                  <Megaphone size={15} />
+                </Link>
                 {c.phone && (
                   <a
                     href={`tel:${c.phone.replace(/\s/g, "")}`}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { RetryImage } from "@/components/ui/retry-image";
 import { useStore, cartLineKey } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
+import { rememberOrder } from "@/lib/device-orders";
 import {
   X,
   Bag,
@@ -21,6 +22,7 @@ import {
 import { GuestBenefitsCard } from "@/components/checkout/guest-benefits-card";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { ExpandableNote } from "@/components/ui/expandable-note";
+import { SpecialCartRow } from "@/components/special/special-cart-row";
 import { formatPrice } from "@/lib/format";
 import {
   cartDiscountFor,
@@ -97,6 +99,7 @@ export function CartDrawer() {
     removeCustomRequest,
     manualOrders,
     removeManualOrder,
+    specialOrders,
     getProduct,
     pricingFor,
     offers,
@@ -127,6 +130,8 @@ export function CartDrawer() {
   /** a queued sticker request is under the 10-design minimum */
   const [stickerMinError, setStickerMinError] = useState(false);
   const [stockError, setStockError] = useState(false);
+  /** a special order's sheets or sizes were refused */
+  const [specialError, setSpecialError] = useState(false);
   /** a hand-priced line was refused, or its price silently didn't apply */
   const [manualError, setManualError] = useState<DictKey | null>(null);
   const [manualIgnored, setManualIgnored] = useState(false);
@@ -194,7 +199,8 @@ export function CartDrawer() {
     if (
       cart.length === 0 &&
       customRequests.length === 0 &&
-      manualOrders.length === 0
+      manualOrders.length === 0 &&
+      specialOrders.length === 0
     )
       return;
     setOrderCode("");
@@ -204,7 +210,13 @@ export function CartDrawer() {
     } catch {
       /* ignore */
     }
-  }, [orderCode, cart.length, customRequests.length, manualOrders.length]);
+  }, [
+    orderCode,
+    cart.length,
+    customRequests.length,
+    manualOrders.length,
+    specialOrders.length,
+  ]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Prefill checkout details from the signed-in profile (only empty fields).
@@ -326,6 +338,7 @@ export function CartDrawer() {
     setStaleError(null);
     setStickerMinError(false);
     setStockError(false);
+    setSpecialError(false);
     setManualError(null);
     setManualIgnored(false);
     setCouponError(null);
@@ -346,6 +359,9 @@ export function CartDrawer() {
     /** The one way this checkout ends well — shared by both paths below. */
     const finish = (code: string) => {
       setOrderCode(code);
+      // An account's orders are already its own; a guest's are kept here, so
+      // the bell can say when this one moves on.
+      if (!user) rememberOrder(code, phone);
       try {
         sessionStorage.setItem(DONE_KEY, code);
       } catch {
@@ -391,6 +407,13 @@ export function CartDrawer() {
           description: m.description,
           price: m.price,
         })),
+        specials: specialOrders.map((l) => ({
+          specialId: l.specialId,
+          waterproof: l.waterproof,
+          note: l.note,
+          ...(l.sheets ? { sheets: l.sheets } : { designs: l.designs ?? [] }),
+          manualTotal: l.manualTotal ?? null,
+        })),
       });
     } catch {
       // The action threw: either a Server Action id that no longer exists after
@@ -425,7 +448,11 @@ export function CartDrawer() {
       // the authority and it named the id it refused — drop that line so the
       // very next press goes through, instead of failing identically until the
       // cache turns over.
-      else if (res.error === "unavailable") {
+      // A special product the admin just hid goes the same way.
+      else if (
+        res.error === "unavailable" ||
+        res.error === "special_unavailable"
+      ) {
         // If the id matches nothing here (a line already gone, or a refusal we
         // can't place), fall back to the generic message rather than leaving
         // the button looking like it did nothing at all.
@@ -434,6 +461,9 @@ export function CartDrawer() {
           : false;
         if (!dropped) setError(true);
       }
+      // A sheet with too few stickers, a medal with no size. The window
+      // prevents both, so this is an old basket; the customer can fix it.
+      else if (res.error === "special_invalid") setSpecialError(true);
       // Admin-only paths: the hand-priced line was refused. Each of these has a
       // specific remedy, so neither is worth flattening into "try again".
       else if (res.error === "manual_forbidden")
@@ -530,11 +560,12 @@ export function CartDrawer() {
         aria-label={t("cart.title")}
         // Slides on `translate`, which Tailwind v4 emits as its own CSS
         // property — so the drawer's travel never fights the `.tap` press
-        // transform on anything inside it.
-        className={`absolute inset-y-0 end-0 flex w-[88%] max-w-[380px] flex-col bg-surface shadow-2xl transition-transform duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
+        // transform on anything inside it. Hidden once it is out of view, or its
+        // shadow leaks along the edge of every page and Tab walks into it.
+        className={`absolute inset-y-0 end-0 flex w-[88%] max-w-[380px] flex-col bg-surface shadow-2xl transition-[translate,visibility] duration-[var(--dur-slow)] ease-[var(--ease-out)] ${
           cartOpen
             ? "translate-x-0"
-            : "ltr:translate-x-full rtl:-translate-x-full"
+            : "invisible ltr:translate-x-full rtl:-translate-x-full"
         }`}
       >
         {/* Header */}
@@ -654,7 +685,8 @@ export function CartDrawer() {
           </div>
         ) : cart.length === 0 &&
           customRequests.length === 0 &&
-          manualOrders.length === 0 ? (
+          manualOrders.length === 0 &&
+          specialOrders.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
             <div className="grid h-16 w-16 place-items-center rounded-full bg-surface-2 text-ink-3">
               <Bag size={28} />
@@ -773,6 +805,12 @@ export function CartDrawer() {
               {stockError && (
                 <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700">
                   {t("cart.outOfStock")}
+                </p>
+              )}
+
+              {specialError && (
+                <p className="rounded-xl bg-red-500/10 px-3 py-2 text-xs font-semibold leading-relaxed text-red-500">
+                  {t("special.checkoutError")}
                 </p>
               )}
 
@@ -990,6 +1028,12 @@ export function CartDrawer() {
                   </div>
                 );
               })}
+
+              {/* Special orders: the shop's custom products, with the
+                  customer's own designs on them */}
+              {specialOrders.map((l) => (
+                <SpecialCartRow key={l.id} line={l} />
+              ))}
 
               {/* Queued custom design requests — priced per uploaded image */}
               {customRequests.map((req) => {

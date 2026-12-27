@@ -7,8 +7,8 @@ import { Sparkles, Check, CUSTOM_TYPE_ICON } from "@/components/icons";
 import {
   CUSTOM_ORDER_COLOR,
   CUSTOM_TYPE_LABEL,
+  type ClassicCustomType,
   type CustomPricing,
-  type CustomType,
 } from "@/lib/products";
 import { updateCustomPricingAction } from "@/lib/actions/offers";
 
@@ -27,15 +27,15 @@ export function CustomPricingEditor({ initialPricing }: { initialPricing: Custom
       waterproofExtra: String(p.waterproofExtra),
     })),
   );
-  const [savedKind, setSavedKind] = useState<CustomType | null>(null);
+  const [savedKind, setSavedKind] = useState<ClassicCustomType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function setField(kind: CustomType, field: "unitPrice" | "waterproofExtra", value: string) {
+  function setField(kind: ClassicCustomType, field: "unitPrice" | "waterproofExtra", value: string) {
     setRows((prev) => prev.map((r) => (r.kind === kind ? { ...r, [field]: value } : r)));
   }
 
-  function save(kind: CustomType) {
+  function save(kind: ClassicCustomType) {
     const row = rows.find((r) => r.kind === kind);
     if (!row) return;
     setError(null);

@@ -104,6 +104,13 @@ script document.
 Keys must also end `.webp`/`.jpg`/`.png`, so nothing is addressable as an SVG
 in the first place.
 
+**Section music is the one file that isn't an image, and it has its own door.**
+An admin's mp3 goes through `signAudioUploadAction` (`lib/actions/upload.ts`):
+admin-only from its first line, the key made on the server
+(`product-images/audio/<uuid>.mp3`), the content type fixed and signed. Don't
+add `audio/mpeg` to `ALLOWED_CONTENT_TYPES` instead — that list is what any
+visitor may send.
+
 Nothing else sits in front of Storage: no proxy to absorb a dropped request,
 and `next/image` never retries one it lost. So, for any remote Storage URL:
 
@@ -122,7 +129,8 @@ and `next/image` never retries one it lost. So, for any remote Storage URL:
   Storage (`lib/webp.ts`). Keep new upload paths going through it.
 - The service worker (`public/sw.js`) caches media images and **nothing
   else** — HTML, RSC payloads and every Supabase REST call still go to the
-  network, so prices and stock can't go stale. Image objects are immutable
+  network, so prices and stock can't go stale. It leaves the section music
+  alone too: players ask for byte ranges, which a cached whole file can't answer. Image objects are immutable
   (every path carries a UUID or timestamp), which is the only reason that
   exception is safe.
 

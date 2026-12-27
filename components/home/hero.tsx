@@ -7,7 +7,7 @@ import { CUSTOM_ORDER_COLOR } from "@/lib/products";
 import { SnowField } from "@/components/season/snow-field";
 
 export function Hero() {
-  const { t, openCustom, siteSettings } = useStore();
+  const { t, siteSettings } = useStore();
 
   // Admin-editable from the dashboard (Offers → landing stats).
   const STATS = [
@@ -74,15 +74,14 @@ export function Hero() {
               <Package size={16} />
               {t("hero.track")}
             </Link>
-            <button
-              type="button"
-              onClick={openCustom}
+            <Link
+              href="/special"
               className="tap inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-bold text-white transition hover:opacity-90"
               style={{ background: CUSTOM_ORDER_COLOR }}
             >
               <Sparkles size={16} />
               {t("custom.title")}
-            </button>
+            </Link>
           </div>
         </div>
       </div>

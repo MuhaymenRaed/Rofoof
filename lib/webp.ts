@@ -76,6 +76,8 @@ function loadImage(file: File): Promise<HTMLImageElement> {
 async function encodeAt(
   img: HTMLImageElement,
   maxDimension: number,
+  /** see-through pictures: fall back to PNG, where a JPEG would turn them black */
+  keepAlpha = false,
 ): Promise<WebpResult | null> {
   const scale = Math.min(1, maxDimension / Math.max(img.naturalWidth, img.naturalHeight));
   const w = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -96,6 +98,11 @@ async function encodeAt(
   // what we actually got rather than trusting the request.
   if (webp && webp.type === "image/webp") {
     return { blob: webp, ext: "webp", contentType: "image/webp" };
+  }
+
+  if (keepAlpha) {
+    const png = await encode("image/png");
+    return png && { blob: png, ext: "png", contentType: "image/png" };
   }
 
   const jpeg = await encode("image/jpeg");
@@ -177,5 +184,36 @@ export async function toWebpVariants(
     return { full, variants };
   } catch {
     return { full: asOriginal(file), variants: [] };
+  }
+}
+
+/**
+ * A small picture whose transparency matters: a shape that falls on a section's
+ * page. One size only — it is drawn at 20 to 60px — so it carries no variants
+ * and is stored untagged.
+ *
+ * `opaque` is true when nothing in it is see-through, which means the admin
+ * picked a picture that will fall as a square; worth telling them.
+ */
+export async function toShape(
+  file: File,
+  maxDimension = 256,
+): Promise<{ image: WebpResult; opaque: boolean } | null> {
+  try {
+    const img = await loadImage(file);
+    const image = await encodeAt(img, maxDimension, true);
+    if (!image) return null;
+
+    const probe = document.createElement("canvas");
+    probe.width = probe.height = 32;
+    const ctx = probe.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return { image, opaque: false };
+    ctx.drawImage(img, 0, 0, 32, 32);
+    const { data } = ctx.getImageData(0, 0, 32, 32);
+    let opaque = true;
+    for (let i = 3; i < data.length && opaque; i += 4) if (data[i] < 250) opaque = false;
+    return { image, opaque };
+  } catch {
+    return null;
   }
 }
