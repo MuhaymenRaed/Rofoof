@@ -4,8 +4,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { Sound } from "@/components/icons";
-import { sectionForPath } from "@/lib/sections";
-import { player } from "@/lib/sound-player";
+import { HOME_SECTION, sectionForPath } from "@/lib/sections";
+import { player, savingData } from "@/lib/sound-player";
 
 /** What a browser counts as the visitor touching the page. */
 const GESTURES = ["pointerup", "touchend", "keydown"] as const;
@@ -27,8 +27,7 @@ function markHeard(code: string, url: string) {
   }
 }
 
-const savingData = () =>
-  !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+const INTRO = "intro";
 
 /**
  * The music of the page being viewed: the mp3 the admin gave the home page, the
@@ -38,8 +37,9 @@ const savingData = () =>
  * It starts with the visitor's first tap, not before: browsers refuse sound
  * until then, and nothing is downloaded until it is about to play. A track that
  * doesn't loop is a greeting, heard once per section per visit; a looping one is
- * background music and carries on whenever they come back. Turning it off is
- * remembered on every page, and a visitor saving data is never sent it unless
+ * background music and carries on whenever they come back. The home page has two:
+ * a short one that opens the site, once per visit, and the long one after it.
+ * Turning it off is remembered on every page, and a visitor saving data is never sent it unless
  * they press the button themselves.
  */
 export function SectionSound() {
@@ -49,29 +49,48 @@ export function SectionSound() {
   const url = style?.musicActive ? style.musicUrl : "";
   const loop = style?.musicLoop ?? false;
   const title = style?.musicTitle ?? "";
+  const intro = code === HOME_SECTION && style?.introActive ? style.introUrl : "";
+  const introTitle = style?.introTitle ?? "";
 
   const playing = useSyncExternalStore(player.subscribe, player.isPlaying, () => false);
   const off = useSyncExternalStore(player.subscribe, player.isOff, () => false);
 
   // The page's own music: started if the browser allows it, or on the next tap.
   useEffect(() => {
-    if (!url || !code || off || savingData()) {
+    if (!code || off || savingData()) {
       player.stop();
       return;
     }
-    if (!loop && heard(code) === url) {
-      if (player.current() !== url) player.stop();
+    /** What this visitor should hear now: the opening, then the page's own. */
+    const next = () => {
+      if (intro && heard(INTRO) !== intro) return { url: intro, loop: false, title: introTitle, key: INTRO };
+      if (url && (loop || heard(code) !== url)) return { url, loop, title, key: code };
+      return null;
+    };
+    const first = next();
+    if (!first) {
+      // Heard already. If it is still playing, let it finish.
+      const current = player.current();
+      if (!current || (current !== url && current !== intro)) player.stop();
       return;
     }
 
     let gone = false;
     const forget = () => GESTURES.forEach((g) => document.removeEventListener(g, onGesture, true));
     const attempt = async () => {
-      const result = await player.play(url, loop, title);
+      const track = next();
+      if (!track || gone) return;
+      const result = await player.play(track.url, track.loop, track.title);
       // A file that won't play is not worth downloading again on every tap.
       if (result !== "blocked") forget();
-      if (result === "playing" && !gone && !loop) markHeard(code, url);
+      if (gone) return;
+      if ((result === "playing" || result === "failed") && !track.loop) markHeard(track.key, track.url);
+      // An opening that won't play mustn't cost them the music after it.
+      if (result === "failed" && track.key === INTRO) void attempt();
     };
+    const stopListening = player.onEnded((src) => {
+      if (src === intro) void attempt();
+    });
     const onGesture = (e: Event) => {
       const el = e.target instanceof Element ? e.target : null;
       // The button speaks for itself; and a tap on the way to another page
@@ -87,9 +106,10 @@ export function SectionSound() {
     if (navigator.userActivation?.hasBeenActive) void attempt();
     return () => {
       gone = true;
+      stopListening();
       forget();
     };
-  }, [url, loop, title, code, off]);
+  }, [url, loop, title, intro, introTitle, code, off]);
 
   // Quiet while the shop is in the background; carry on when they return.
   useEffect(() => {
@@ -105,7 +125,7 @@ export function SectionSound() {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
-  if (!url || !code) return null;
+  if ((!url && !intro) || !code) return null;
 
   const toggle = () => {
     if (playing) {
@@ -113,8 +133,11 @@ export function SectionSound() {
       return;
     }
     player.setOff(false);
-    if (!loop) markHeard(code, url);
-    void player.play(url, loop, title);
+    // Asked for by hand, so heard or not doesn't matter: the page's own track,
+    // or the opening where that is all there is.
+    const main = url ? { url, loop, title, key: code } : { url: intro, loop: false, title: introTitle, key: INTRO };
+    if (!main.loop) markHeard(main.key, main.url);
+    void player.play(main.url, main.loop, main.title);
   };
 
   return (

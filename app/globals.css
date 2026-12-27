@@ -42,6 +42,11 @@
      surface, and white on that same light blue is about 2:1. One token, so a
      selected chip is legible in both. */
   --accent-2-ink: #ffffff;
+
+  /* The dashboard's charts: two series colours, told apart by colour-blind
+     readers too, each checked against this theme's card. */
+  --chart-1: #0284c7;
+  --chart-2: #d97706;
 }
 
 .dark {
@@ -71,6 +76,9 @@
   --accent-2-soft: rgba(76, 196, 248, 0.1);
   --accent-2-line: rgba(76, 196, 248, 0.26);
   --accent-2-ink: #06212e;
+
+  --chart-1: #1b93d1;
+  --chart-2: #c2690a;
 }
 
 @theme inline {
@@ -477,6 +485,104 @@
     background: repeating-conic-gradient(var(--surface-3) 0 25%, var(--surface) 0 50%) 0 0 / 14px 14px;
   }
 
+  /* The profile's membership card: the brand, with the shop's shelves drawn
+     across it. The same red in both themes, dark enough to carry white text. */
+  .member-card {
+    background:
+      repeating-linear-gradient(
+        to bottom,
+        transparent 0 3.4rem,
+        rgb(255 255 255 / 0.2) 3.4rem 3.48rem,
+        rgb(0 0 0 / 0.12) 3.48rem 3.75rem
+      ),
+      linear-gradient(150deg, #dc2f18, #8f1a0b);
+  }
+
+  /* --------------------------------------------------------------- shelves */
+  /* The shop's name means "shelves", and this is where it shows: covers standing
+     on a board, on the home page and at the top of every section. --c is the
+     row's colour. */
+  .sections-shelf {
+    --w: 6.75rem;
+    --h: calc(var(--w) * 4 / 3);
+  }
+  @media (min-width: 640px) {
+    .sections-shelf { --w: 8rem; }
+  }
+  @media (min-width: 1024px) {
+    .sections-shelf { --w: 9.5rem; }
+  }
+  .shelf-board {
+    display: block;
+    height: 0.75rem;
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--c) 34%, var(--surface)) 0 0.2rem,
+      color-mix(in srgb, var(--c) 72%, var(--surface)) 0.2rem
+    );
+  }
+  .sections-shelf > .shelf-board {
+    top: var(--h);
+    box-shadow: 0 0.6rem 0.9rem -0.5rem rgb(0 0 0 / 0.35);
+  }
+  .shelf-item {
+    width: var(--w);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .shelf-cover {
+    height: var(--h);
+    box-shadow: 0 0 1rem -0.35rem rgb(0 0 0 / 0.45);
+    transition: transform var(--dur-base) var(--ease-spring);
+  }
+  .shelf-item:active .shelf-cover {
+    transform: translate3d(0, -0.35rem, 0);
+    transition-duration: var(--dur-instant);
+  }
+  /* Picked up off the shelf, tilted a little toward the hand. */
+  @media (hover: hover) and (pointer: fine) {
+    .shelf-item:hover .shelf-cover {
+      transform: translate3d(0, -0.7rem, 0) rotate(-1.5deg);
+    }
+  }
+  /* Set down one after another when the row appears or is switched. */
+  .shelf-in > *,
+  .hero-frames > * {
+    animation: set-down var(--dur-slow) var(--ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+  .hero-frames > *:nth-child(2) { --i: 1.5; }
+  .hero-frames > *:nth-child(3) { --i: 3; }
+  @keyframes set-down {
+    from {
+      opacity: 0;
+      transform: translate3d(0, -1.1rem, 0);
+    }
+  }
+
+  /* The colour behind a section's name, from its own accent. */
+  .section-wash {
+    background:
+      radial-gradient(70% 120% at 0% 0%, color-mix(in srgb, var(--c) 20%, transparent), transparent 68%),
+      radial-gradient(60% 100% at 100% 100%, color-mix(in srgb, var(--c) 14%, transparent), transparent 62%);
+  }
+
+  /* A sticker landing on its sheet: brought down onto the paper and pressed
+     flat. Only the ones just added play it — see SheetPreview. */
+  .stick {
+    animation: stick 420ms var(--ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 45ms);
+  }
+  @keyframes stick {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, -90%, 0) scale(1.7) rotate(-14deg);
+    }
+    65% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(0.92) rotate(2deg);
+    }
+  }
+
   /* The floating basket. Position only — the look lives on the component.
 
      On a phone it has to clear the floating tab bar, the bubble that rises out
@@ -667,7 +773,7 @@
   --tabbar-lift: 1.125rem;
 }
 
-/* Room under the page so its last row isn't hidden behind the bar. */
+/* Room at the end of the footer so its last row isn't hidden behind the bar. */
 .tabbar-clearance {
   padding-bottom: calc(var(--tabbar-gap) + var(--tabbar-h) + 1.25rem);
 }

@@ -1,9 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import { useState } from "react";
 import { RetryImage } from "@/components/ui/retry-image";
+import { Award, Cube, Gift, Heart, Snowflake, Sound, Sparkles, Star, Zap } from "@/components/icons";
 import { SHEET, type PieceSize } from "@/lib/special";
 import { useCatalog } from "@/components/providers/store-provider";
+
+type CSSVars = React.CSSProperties & Record<string, string | number>;
 
 /**
  * What a special order looks like when it arrives, drawn from the customer's
@@ -31,30 +35,89 @@ function CropMark({ at }: { at: "ts" | "te" | "bs" | "be" }) {
   return <span aria-hidden="true" className={`absolute h-[3.5%] w-[4.5%] border-zinc-900 ${pos}`} />;
 }
 
+/** Stand-in stickers for a sheet nobody has filled: the shop's own shapes. */
+const DEMO = [
+  { Icon: Heart, bg: "#e11d48" },
+  { Icon: Star, bg: "#f59e0b" },
+  { Icon: Zap, bg: "#2563eb" },
+  { Icon: Sparkles, bg: "#a21caf" },
+  { Icon: Sound, bg: "#0d9488" },
+  { Icon: Gift, bg: "#db2777" },
+  { Icon: Cube, bg: "#4f46e5" },
+  { Icon: Snowflake, bg: "#0284c7" },
+  { Icon: Award, bg: "#ea580c" },
+] as const;
+
+/** All the landings of one change fit in this many steps, however many. */
+const LANDING_STEPS = 20;
+
+/**
+ * Which stickers arrived with the latest change, and in what order, so only
+ * those are seen landing: adding one lands one, filling the sheet lands the
+ * rest. What was already on the sheet when it was opened stays put.
+ */
+function useLanding(keys: string[], landAll: boolean): Map<string, number> {
+  const [seen, setSeen] = useState(() => ({ keys: landAll ? [] : keys, order: new Map<string, number>() }));
+  if (keys.length !== seen.keys.length || keys.some((k, i) => k !== seen.keys[i])) {
+    const before = new Set(seen.keys);
+    const fresh = keys.filter((k) => !before.has(k));
+    const step = Math.min(1, LANDING_STEPS / fresh.length);
+    setSeen({ keys, order: new Map(fresh.map((k, i) => [k, i * step])) });
+  }
+  return seen.order;
+}
+
+/** One place taken on the sheet: die-cut, a white border and a hint of lift. */
+function Sticker({ landing, demo, children }: { landing?: number; demo?: string; children: React.ReactNode }) {
+  // Its own place in the landing, kept from the moment it arrived: the next
+  // change to the sheet must not make it land again.
+  const [step] = useState(landing);
+  return (
+    <span
+      className={`relative overflow-hidden rounded-[18%] border-[1.5px] border-white bg-white shadow-[0_1px_3px_rgb(0_0_0/0.28)] @min-[18rem]:border-2 ${step === undefined ? "" : "stick"} ${demo ? "grid place-items-center p-[16%] text-white" : ""}`}
+      style={{ "--i": step ?? 0, ...(demo ? { background: demo } : {}) } as CSSVars}
+    >
+      {children}
+    </span>
+  );
+}
+
 /**
  * The sticker sheet as it is printed: the shop's purple header, a dashed trim
  * line, crop marks, and every sticker die-cut in its place. Always paper-white,
  * in dark mode too, because the sheet is.
  *
  * `designs` expands copy by copy into the sheet's grid; the free places stay
- * faintly outlined, so "15 of 30" is something you can see, not just read.
+ * faintly outlined, so "15 of 30" is something you can see, not just read. Each
+ * sticker is seen being stuck on as it is added.
  */
 export function SheetPreview({
   size,
   designs,
   remote = false,
+  demo = false,
 }: {
   size: PieceSize;
   designs: { src: string; copies: number }[];
   /** stored artwork rather than local previews */
   remote?: boolean;
+  /** show the idea: a sheet of stand-in stickers */
+  demo?: boolean;
 }) {
   const { t } = useCatalog();
   const { cols, rows, capacity } = SHEET[size];
-  const cells: (string | null)[] = [];
-  for (const d of designs) for (let i = 0; i < d.copies && cells.length < capacity; i++) cells.push(d.src);
+  // A sticker is its picture and which copy of it this is, not its place on the
+  // sheet: one more of the first design shifts the rest along without redrawing
+  // them.
+  const cells: { key: string; src: string }[] = [];
+  if (demo) for (let i = 0; i < capacity; i++) cells.push({ key: `demo-${i}`, src: "" });
+  for (const d of designs)
+    for (let i = 0; i < d.copies && cells.length < capacity; i++) cells.push({ key: `${d.src}#${i}`, src: d.src });
   const filled = cells.length;
-  while (cells.length < capacity) cells.push(null);
+  const landing = useLanding(
+    cells.map((c) => c.key),
+    demo,
+  );
   // Big enough for the largest cell on screen at 2×, small enough for a sheet
   // of thirty not to pull thirty full-size pictures.
   const cellSizes = size === "large" ? "64px" : "96px";
@@ -85,21 +148,49 @@ export function SheetPreview({
           gap: size === "large" ? "2.2%" : "3%",
         }}
       >
-        {cells.map((src, i) =>
-          src ? (
-            // Die-cut: a white border around the artwork and a hint of lift.
-            <span
-              key={i}
-              className="relative overflow-hidden rounded-[18%] border-[1.5px] border-white bg-white shadow-[0_1px_3px_rgb(0_0_0/0.28)] @min-[18rem]:border-2"
-            >
-              <Art src={src} remote={remote} sizes={cellSizes} className="object-cover" />
-            </span>
-          ) : (
-            <span key={i} aria-hidden="true" className="rounded-[18%] border border-dashed border-zinc-200" />
-          ),
-        )}
+        {cells.map(({ key, src }, i) => {
+          if (src) {
+            return (
+              <Sticker key={key} landing={landing.get(key)}>
+                <Art src={src} remote={remote} sizes={cellSizes} className="object-cover" />
+              </Sticker>
+            );
+          }
+          const { Icon, bg } = DEMO[(i * 4 + Math.floor(i / cols)) % DEMO.length];
+          return (
+            <Sticker key={key} landing={landing.get(key)} demo={bg}>
+              <Icon className="h-full w-full" />
+            </Sticker>
+          );
+        })}
+        {Array.from({ length: capacity - filled }, (_, i) => (
+          <span key={`free-${i}`} aria-hidden="true" className="rounded-[18%] border border-dashed border-zinc-300" />
+        ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * A sheet small enough to pick from a row of them: the same purple header over
+ * up to four of its pictures, or an empty page.
+ */
+export function SheetThumb({ designs }: { designs: string[] }) {
+  return (
+    <span aria-hidden="true" className="relative block aspect-[0.71] w-full overflow-hidden rounded-md bg-white shadow-[0_2px_6px_-1px_rgb(0_0_0/0.35)]">
+      <span className="absolute inset-x-0 top-0 h-[12%] bg-[linear-gradient(90deg,#7e22ce,#c026d3)]" />
+      <span className="absolute inset-x-[10%] bottom-[8%] top-[20%] grid grid-cols-2 grid-rows-2 gap-[8%]">
+        {Array.from({ length: 4 }, (_, i) => designs[i] ?? "").map((src, i) =>
+          src ? (
+            <span key={src} className="relative overflow-hidden rounded-[18%] shadow-[0_0_2px_rgb(0_0_0/0.3)]">
+              <Art src={src} sizes="24px" />
+            </span>
+          ) : (
+            <span key={`free-${i}`} className="rounded-[18%] border border-dashed border-zinc-300" />
+          ),
+        )}
+      </span>
+    </span>
   );
 }
 

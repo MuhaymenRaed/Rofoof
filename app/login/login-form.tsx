@@ -5,6 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
+import { PasswordInput } from "@/components/ui/password-input";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { provinceCodes, provinceLabelKey } from "@/lib/provinces";
 import { safeNextPath } from "@/lib/safe-redirect";
@@ -262,16 +263,13 @@ export function LoginForm() {
                 </Link>
               )}
             </div>
-            <input
-              type="password"
+            <PasswordInput
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              dir="ltr"
               required
               minLength={6}
               autoComplete={isSignup ? "new-password" : "current-password"}
-              className="dash-input text-start"
+              aria-label={t("auth.password")}
             />
           </div>
 

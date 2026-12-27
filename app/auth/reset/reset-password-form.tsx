@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
+import { PasswordInput } from "@/components/ui/password-input";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Check, X } from "@/components/icons";
 
@@ -139,32 +140,26 @@ export function ResetPasswordForm() {
                 <label className="mb-1.5 block text-xs font-bold text-ink-2">
                   {t("reset.newPassword")}
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  dir="ltr"
                   required
                   minLength={6}
                   autoComplete="new-password"
-                  className="dash-input text-start"
+                  aria-label={t("reset.newPassword")}
                 />
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-ink-2">
                   {t("reset.confirmPassword")}
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
-                  placeholder="••••••••"
-                  dir="ltr"
                   required
                   minLength={6}
                   autoComplete="new-password"
-                  className="dash-input text-start"
+                  aria-label={t("reset.confirmPassword")}
                 />
               </div>
 

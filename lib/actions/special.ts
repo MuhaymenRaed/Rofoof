@@ -4,7 +4,13 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth/dal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { isMissingTable, mapSpecialProduct, SPECIAL_COLUMNS } from "@/lib/data/special";
+import {
+  isMissingColumn,
+  isMissingTable,
+  mapSpecialProduct,
+  SPECIAL_COLUMN_SETS,
+  type SpecialProductRow,
+} from "@/lib/data/special";
 import { TAGS } from "@/lib/data/tags";
 import { isR2Url } from "@/lib/r2";
 import { SPECIAL_KINDS, type SpecialProduct } from "@/lib/special";
@@ -19,7 +25,7 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 const failure = (error: { code?: string; message: string }) => ({
   ok: false as const,
-  error: isMissingTable(error) ? "migration_missing" : error.message,
+  error: isMissingTable(error) || isMissingColumn(error, /price_per_sticker/) ? "migration_missing" : error.message,
 });
 
 function revalidateSpecial() {
@@ -41,11 +47,12 @@ const productSchema = z.object({
   descriptionEn: z.string().trim().max(2000),
   samples: z.array(z.string().url().max(500).refine(isR2Url, "not_our_media")).max(12),
   categoryCodes: z.array(z.string().trim().min(1).max(60)).max(20),
-  price: money.min(1),
+  price: money,
   priceSmall: money.nullable(),
+  pricePerSticker: money,
   waterproofExtra: money.nullable(),
   active: z.boolean(),
-});
+}).refine((p) => p.price > 0 || (p.kind === "sticker" && p.pricePerSticker > 0), "no_price");
 
 export type SaveSpecialInput = z.input<typeof productSchema>;
 
@@ -66,26 +73,43 @@ export async function saveSpecialProductAction(
     samples: p.samples,
     category_codes: p.categoryCodes,
     price: p.price,
-    // Only a sticker has a second price.
-    price_small: p.kind === "sticker" ? p.priceSmall : null,
+    // Stickers and medals come in two sizes; the rest have one price.
+    price_small: p.kind === "sticker" || p.kind === "medal" ? p.priceSmall : null,
     waterproof_extra: p.waterproofExtra,
     is_active: p.active,
+  };
+  const perSticker = p.kind === "sticker" ? p.pricePerSticker : 0;
+
+  /**
+   * The price per sticker lives in a column that docs/00-RUN-THIS.sql adds.
+   * Without it a product that doesn't use one still saves; one that does is
+   * refused, rather than saved at a price the admin didn't set.
+   */
+  const write = async <T extends { error: { code?: string; message: string } | null }>(
+    run: (extra: { price_per_sticker?: number }, columns: string) => PromiseLike<T>,
+  ): Promise<T> => {
+    const first = await run({ price_per_sticker: perSticker }, SPECIAL_COLUMN_SETS[0]);
+    if (perSticker > 0 || !isMissingColumn(first.error, /price_per_sticker/)) return first;
+    return run({}, SPECIAL_COLUMN_SETS[1]);
   };
 
   const supabase = await createSupabaseServerClient();
   if (p.id) {
+    const id = p.id;
     // The kind never changes: baskets and past orders were built on it.
-    const { data, error } = await supabase
-      .from("special_products")
-      .update({ ...row, updated_at: new Date().toISOString() })
-      .eq("id", p.id)
-      .eq("is_deleted", false)
-      .select(SPECIAL_COLUMNS)
-      .maybeSingle();
+    const { data, error } = await write((extra, columns) =>
+      supabase
+        .from("special_products")
+        .update({ ...row, ...extra, updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("is_deleted", false)
+        .select(columns)
+        .maybeSingle(),
+    );
     if (error) return failure(error);
     if (!data) return { ok: false, error: "not_found" };
     revalidateSpecial();
-    return { ok: true, product: mapSpecialProduct(data) };
+    return { ok: true, product: mapSpecialProduct(data as unknown as SpecialProductRow) };
   }
 
   // A new product goes first: it is what the admin wants customers to see.
@@ -96,14 +120,16 @@ export async function saveSpecialProductAction(
     .order("sort_order", { ascending: true })
     .limit(1)
     .maybeSingle();
-  const { data, error } = await supabase
-    .from("special_products")
-    .insert({ ...row, kind: p.kind, sort_order: (first?.sort_order ?? 1) - 1 })
-    .select(SPECIAL_COLUMNS)
-    .single();
+  const { data, error } = await write((extra, columns) =>
+    supabase
+      .from("special_products")
+      .insert({ ...row, ...extra, kind: p.kind, sort_order: (first?.sort_order ?? 1) - 1 })
+      .select(columns)
+      .single(),
+  );
   if (error) return failure(error);
   revalidateSpecial();
-  return { ok: true, product: mapSpecialProduct(data) };
+  return { ok: true, product: mapSpecialProduct(data as unknown as SpecialProductRow) };
 }
 
 const idSchema = z.string().uuid();

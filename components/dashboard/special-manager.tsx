@@ -18,9 +18,21 @@ import {
 } from "@/lib/actions/special";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
-import { KIND_KEY, type SpecialProduct } from "@/lib/special";
+import { KIND_KEY, MEDAL_SIZE_KEY, type SpecialProduct } from "@/lib/special";
+import type { DictKey } from "@/lib/i18n";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
+
+/** Every price a product charges, named: what the admin set, at a glance. */
+function pricesOf(p: SpecialProduct): { key: DictKey; amount: number }[] {
+  const sized = p.kind === "sticker" || p.kind === "medal";
+  return [
+    { key: sized ? MEDAL_SIZE_KEY.large : p.kind === "poster" ? "special.perImage" : "special.perPiece", amount: p.price },
+    ...(sized ? [{ key: MEDAL_SIZE_KEY.small, amount: p.priceSmall ?? p.price }] : []),
+    ...(p.pricePerSticker > 0 ? [{ key: "dash.special.eachSticker" as const, amount: p.pricePerSticker }] : []),
+    ...(p.waterproofExtra !== null ? [{ key: "dash.special.waterproof" as const, amount: p.waterproofExtra }] : []),
+  ];
+}
 
 const SpecialEditorModal = dynamic(
   () => import("@/components/dashboard/special-editor-modal").then((m) => m.SpecialEditorModal),
@@ -136,11 +148,14 @@ export function SpecialManager({ initial, missing }: { initial: SpecialProduct[]
                       <span className="rounded-full bg-[color-mix(in_srgb,var(--c)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--c)]">
                         {t(KIND_KEY[p.kind])}
                       </span>
-                      <span className="tabular-nums">
-                        {formatPrice(p.price, lang)}
-                        {p.priceSmall !== null && ` / ${formatPrice(p.priceSmall, lang)}`}
-                      </span>
                       {p.samples.length > 0 && <span>{t("dash.special.count").replace("{n}", String(p.samples.length))}</span>}
+                    </p>
+                    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold text-ink-3">
+                      {pricesOf(p).map(({ key, amount }) => (
+                        <span key={key}>
+                          {t(key)} <b className="tabular-nums text-ink">{formatPrice(amount, lang)}</b>
+                        </span>
+                      ))}
                     </p>
                   </div>
                   <Switch

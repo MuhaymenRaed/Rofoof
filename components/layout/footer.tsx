@@ -35,8 +35,10 @@ export function Footer() {
   const year = 2026;
 
   return (
-    <footer className="reveal mt-16 border-t border-line-2 bg-surface">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+    // The room the phone's floating tab bar needs is inside the footer, not under
+    // the page: outside it, a strip of the page's own colour showed behind the bar.
+    <footer className="reveal tabbar-clearance mt-16 border-t border-line-2 bg-surface">
+      <div className="mx-auto max-w-6xl px-4 pb-6 pt-12 sm:px-6 md:pb-12">
         {/* Stacked and centered on phones; columned and start-aligned from sm up */}
         <div className="grid gap-10 text-center sm:grid-cols-2 sm:text-start lg:grid-cols-4">
           {/* Brand */}

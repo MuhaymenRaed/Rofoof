@@ -4,7 +4,7 @@ import { SectionTitle } from "@/components/ui/section-title";
 import { FeaturedSection } from "@/components/home/featured-section";
 import { DeliveryNotice } from "@/components/home/delivery-notice";
 import { HomeNote } from "@/components/home/home-note";
-import { SectionStrip } from "@/components/sections/section-strip";
+import { SectionShelf } from "@/components/sections/section-shelf";
 import {
   getProducts,
   getBestSellerCounts,
@@ -83,7 +83,7 @@ export default async function HomePage() {
         </div>
       )}
 
-      {covers.length > 0 && <SectionStrip covers={covers} />}
+      {covers.length > 0 && <SectionShelf covers={covers} />}
 
       {bestsellers.length > 0 && (
         <>

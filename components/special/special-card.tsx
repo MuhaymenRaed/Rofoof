@@ -8,7 +8,7 @@ import { Pencil } from "@/components/dashboard/dash-icons";
 import { Photo, Plus } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
-import { KIND_KEY, lowestSpecialPrice, type SpecialProduct } from "@/lib/special";
+import { KIND_KEY, priceRange, type SpecialProduct } from "@/lib/special";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
 
@@ -37,11 +37,12 @@ export function SpecialCard({
     product.kind === "sticker" && !product.legacy
       ? t("special.perSheet")
       : t(product.kind === "poster" ? "special.perImage" : "special.perPiece");
-  const lowest = lowestSpecialPrice(product);
-  const ranged = product.kind === "sticker" && !product.legacy && product.priceSmall !== null && product.priceSmall !== product.price;
+  const { from, ranged } = priceRange(product);
 
   return (
     <article
+      // The tour stops at the first one (lib/tour/steps.ts).
+      data-tour="special-card"
       style={{ "--c": CUSTOM_ORDER_COLOR } as CSSVars}
       className="group lift relative flex flex-col overflow-hidden rounded-[var(--radius-card)] border-2 border-[color-mix(in_srgb,var(--c)_35%,transparent)] bg-surface hover:border-[var(--c)] hover:shadow-[0_10px_30px_-12px_color-mix(in_srgb,var(--c)_55%,transparent)]"
     >
@@ -63,7 +64,7 @@ export function SpecialCard({
             />
           ) : product.kind === "sticker" ? (
             <span className="absolute inset-x-[24%] top-[12%] rotate-3">
-              <SheetPreview size="large" designs={[]} />
+              <SheetPreview size="large" designs={[]} demo />
             </span>
           ) : (
             <span className="absolute inset-0 grid scale-[1.8] place-items-center">
@@ -88,7 +89,7 @@ export function SpecialCard({
             <span className="min-w-0">
               <span className="block truncate text-sm font-extrabold tabular-nums text-[var(--c)]">
                 {ranged && <span className="me-1 text-[10px] font-semibold text-ink-3">{t("product.from")}</span>}
-                {formatPrice(lowest, lang)}
+                {formatPrice(from, lang)}
               </span>
               <span className="block text-[10px] font-semibold text-ink-3">{unit}</span>
             </span>

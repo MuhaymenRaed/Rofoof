@@ -5,10 +5,10 @@ import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
-import { CategoryFilterGroup } from "@/components/store/category-filter-group";
+import { ChipRow } from "@/components/ui/chip-row";
 import { SectionHero } from "@/components/sections/section-hero";
 import { SpecialCard } from "@/components/special/special-card";
-import { Heart, Package, Plus, Search, Sliders, X } from "@/components/icons";
+import { Plus, Search, Sliders, X } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
 import { fuzzyMatch } from "@/lib/search";
@@ -36,20 +36,12 @@ const SORTS: { id: Sort; key: DictKey }[] = [
   { id: "priceDesc", key: "sort.priceDesc" },
 ];
 
-/** Category icons for the kinds, so the box reads like the store's. */
-const KIND_ICON = { sticker: "sticker", brooch: "hexagon", medal: "cube", poster: "photo" } as const;
-
-const KIND_BOX_ICON = <Package size={15} />;
-const THEME_BOX_ICON = <Heart size={15} />;
-const NO_SUBS = new Map<string, never[]>();
-const NONE: string[] = [];
-const noop = () => {};
-const noLabel = (code: string) => code;
+type CSSVars = React.CSSProperties & Record<string, string>;
 
 /**
- * /special — the shop's custom products. The same tools as the store (two filter
- * boxes, search, sort, price) over a different shelf: every card opens an order
- * window where the customer sends their own pictures.
+ * /special — the shop's custom products. The same tools as the store (filters,
+ * search, sort, price) over a different shelf: every card opens an order window
+ * where the customer sends their own pictures.
  *
  * Filters live in the URL, as in the store, so a link carries the exact view —
  * `/special?kind=sticker` is a shareable "order your stickers" — and `?open=<id>`
@@ -81,7 +73,7 @@ export function SpecialView() {
   const sort = (SORTS.some((s) => s.id === params.get("sort")) ? params.get("sort") : "recommended") as Sort;
 
   const priceCeiling = useMemo(() => {
-    const top = Math.max(0, ...specialProducts.map((p) => Math.max(p.price, p.priceSmall ?? 0)));
+    const top = Math.max(0, ...specialProducts.map((p) => Math.max(p.price, p.priceSmall ?? 0, lowestSpecialPrice(p))));
     return Math.max(1000, Math.ceil(top / 1000) * 1000);
   }, [specialProducts]);
   const urlMax = parseNumberParam(params.get("maxPrice"), { min: 0, max: priceCeiling, fallback: priceCeiling });
@@ -112,18 +104,21 @@ export function SpecialView() {
   /* -------------------------------- results --------------------------------- */
 
   const kindChips = useMemo(
-    () => {
-      const present = new Set(specialProducts.map((p) => p.kind));
-      return SPECIAL_KINDS.filter((k) => present.has(k)).map((k) => ({ code: k, label: t(KIND_KEY[k]), icon: KIND_ICON[k] }));
-    },
+    () =>
+      SPECIAL_KINDS.flatMap((k) => {
+        const count = specialProducts.filter((p) => p.kind === k).length;
+        return count > 0 ? [{ code: k, label: t(KIND_KEY[k]), count }] : [];
+      }),
     [specialProducts, t],
   );
-  const themeChips = useMemo(() => {
-    const used = new Set(specialProducts.flatMap((p) => p.categoryCodes));
-    return categories
-      .filter((c) => used.has(c.code))
-      .map((c) => ({ code: c.code, label: lang === "ar" ? c.nameAr : c.nameEn, icon: c.icon }));
-  }, [specialProducts, categories, lang]);
+  const themeChips = useMemo(
+    () =>
+      categories.flatMap((c) => {
+        const count = specialProducts.filter((p) => p.categoryCodes.includes(c.code)).length;
+        return count > 0 ? [{ code: c.code, label: lang === "ar" ? c.nameAr : c.nameEn || c.nameAr, count }] : [];
+      }),
+    [specialProducts, categories, lang],
+  );
 
   const list = useMemo(() => {
     const found = specialProducts.filter((p) => {
@@ -151,7 +146,7 @@ export function SpecialView() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6" style={{ "--c": CUSTOM_ORDER_COLOR } as CSSVars}>
       <SectionHero
         code="special"
         title={t("special.page.title")}
@@ -161,7 +156,7 @@ export function SpecialView() {
       />
 
       {/* How it works, in three glances */}
-      <ol className="stagger mt-4 grid grid-cols-3 gap-2.5">
+      <ol id="tour-special-steps" className="stagger mt-4 grid grid-cols-3 gap-2.5">
         {(["special.step1", "special.step2", "special.step3"] as const).map((key, i) => (
           <li key={key} className="rounded-2xl border border-line-2 bg-surface p-3 text-center sm:flex sm:items-center sm:gap-3 sm:text-start">
             <span
@@ -176,8 +171,8 @@ export function SpecialView() {
       </ol>
 
       {/* Toolbar */}
-      <div className="mt-5 flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[200px] flex-1">
+      <div className="mt-5 flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="relative min-w-[8.5rem] flex-1 sm:min-w-[200px]">
           <span className="pointer-events-none absolute inset-y-0 start-3.5 grid place-items-center text-ink-3">
             <Search size={17} />
           </span>
@@ -218,14 +213,15 @@ export function SpecialView() {
           type="button"
           onClick={() => setFiltersOpen((v) => !v)}
           aria-expanded={filtersOpen}
-          className={`tap flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition ${
+          aria-label={t("store.filter")}
+          className={`tap flex h-11 items-center gap-2 rounded-xl border px-3 text-sm font-bold transition sm:px-4 ${
             filtersOpen || urlMax < priceCeiling
               ? "border-brand bg-brand-soft text-brand"
               : "border-line bg-surface text-ink-2 hover:border-brand hover:text-brand"
           }`}
         >
           <Sliders size={17} />
-          {t("store.filter")}
+          <span className="max-sm:hidden">{t("store.filter")}</span>
         </button>
         {admin && (
           <button
@@ -261,46 +257,26 @@ export function SpecialView() {
         </div>
       )}
 
-      {/* Type and theme — the store's own two boxes: OR inside, AND between */}
-      <div className={`stagger mt-4 grid gap-3 ${themeChips.length > 0 ? "lg:grid-cols-2" : ""}`}>
-        <CategoryFilterGroup
-          tone="brand"
-          title={t("special.filter.kind")}
-          hint={t("special.filter.kindHint")}
-          icon={KIND_BOX_ICON}
-          allLabel={t("cat.all")}
-          chips={kindChips}
-          active={kinds}
-          subsByCat={NO_SUBS}
-          activeSubcategories={NONE}
-          subLabel={noLabel}
-          subMenuLabel=""
-          openMenuFor={null}
-          onOpenMenu={noop}
-          onToggle={toggleKind}
-          onClearGroup={clearKinds}
-          onToggleSub={noop}
-          onClearSubsOf={noop}
-        />
-        {themeChips.length > 0 && (
-          <CategoryFilterGroup
-            tone="sky"
-            title={t("special.filter.theme")}
-            hint={t("special.filter.themeHint")}
-            icon={THEME_BOX_ICON}
+      {/* Type and theme, as on a section's page: OR inside a row, AND between */}
+      <div className="mt-5 space-y-3">
+        {kindChips.length > 1 && (
+          <ChipRow
+            label={t("special.filter.kind")}
+            allLabel={t("cat.all")}
+            chips={kindChips}
+            active={kinds}
+            onToggle={toggleKind}
+            onClear={clearKinds}
+          />
+        )}
+        {themeChips.length > 1 && (
+          <ChipRow
+            label={t("special.filter.theme")}
             allLabel={t("cat.all")}
             chips={themeChips}
             active={themes}
-            subsByCat={NO_SUBS}
-            activeSubcategories={NONE}
-            subLabel={noLabel}
-            subMenuLabel=""
-            openMenuFor={null}
-            onOpenMenu={noop}
             onToggle={toggleTheme}
-            onClearGroup={clearThemes}
-            onToggleSub={noop}
-            onClearSubsOf={noop}
+            onClear={clearThemes}
           />
         )}
       </div>

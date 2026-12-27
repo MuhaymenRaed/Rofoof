@@ -21,6 +21,7 @@ import {
   Printer,
   Trash,
   Whatsapp,
+  CUSTOM_TYPE_ICON,
 } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 import { downloadImageGroupsAsZip, type ImageGroup } from "@/lib/zip";
@@ -48,7 +49,14 @@ import {
   loadMoreOrdersAction,
   cancelOrderAdminAction,
 } from "@/lib/actions/orders";
-import { designMark, specSummary, type OrderItemSpec } from "@/lib/special";
+import {
+  designMark,
+  requestLineLabel,
+  requestSummary,
+  splitSpecialItems,
+  type OrderItemSpec,
+} from "@/lib/special";
+import { RequestHeader } from "@/components/special/order-request";
 import { SheetToggle } from "@/components/special/sheet-toggle";
 import { usePaginatedList } from "@/lib/hooks/use-paginated-list";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -311,9 +319,12 @@ export function OrdersBoard({
                 ? MANUAL_ORDER_COLOR
                 : statusStyle[o.status].color;
             const isSelected = selected.has(o.code);
-            const first = o.items[0];
+            // Special requests are named one by one; the rest of the order is
+            // summed up in a line.
+            const { requests, rest } = splitSpecialItems(o.items);
+            const first = rest[0];
             const firstName = first ? (lang === "ar" ? first.nameAr : first.nameEn) : "";
-            const itemCount = o.items.reduce((n, i) => n + i.qty, 0);
+            const itemCount = rest.reduce((n, i) => n + i.qty, 0);
             const typeMeta = o.customType ? CUSTOM_TYPE_LABEL[o.customType] : null;
             // Pieces by finish, so a basket that mixes waterproof stickers with
             // plain ones announces itself here rather than only once opened.
@@ -400,16 +411,43 @@ export function OrdersBoard({
                       {o.phone}
                     </span>
                   </p>
-                  <p className="mt-0.5 flex items-center gap-1.5 truncate text-[12px] text-ink-3">
-                    <Package size={12} className="shrink-0" />
-                    <span className="truncate">
-                      {firstName}
-                      {o.items.length > 1 && ` +${o.items.length - 1}`}
-                    </span>
-                    <span className="shrink-0">
-                      · {itemCount} {t("dash.itemsLabel")}
-                    </span>
-                  </p>
+                  {requests.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {requests.slice(0, 3).map((r) => {
+                        const Icon = CUSTOM_TYPE_ICON[r.kind];
+                        return (
+                          <span
+                            key={r.key}
+                            className="inline-flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-bold"
+                            style={{
+                              color: CUSTOM_ORDER_COLOR,
+                              background: `color-mix(in srgb, ${CUSTOM_ORDER_COLOR} 11%, transparent)`,
+                            }}
+                          >
+                            <Icon size={12} className="shrink-0" />
+                            <span className="truncate">
+                              {lang === "ar" ? r.nameAr : r.nameEn || r.nameAr}: {requestSummary(r, t)}
+                            </span>
+                          </span>
+                        );
+                      })}
+                      {requests.length > 3 && (
+                        <span className="self-center text-[11px] font-bold text-ink-3">+{requests.length - 3}</span>
+                      )}
+                    </div>
+                  )}
+                  {rest.length > 0 && (
+                    <p className="mt-1 flex items-center gap-1.5 truncate text-[12px] text-ink-3">
+                      <Package size={12} className="shrink-0" />
+                      <span className="truncate">
+                        {firstName}
+                        {rest.length > 1 && ` +${rest.length - 1}`}
+                      </span>
+                      <span className="shrink-0">
+                        · {itemCount} {t("dash.itemsLabel")}
+                      </span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -500,6 +538,8 @@ interface ArtworkGroup {
    * of copies (and a size, for medals) that the grid and the file names carry.
    */
   spec?: OrderItemSpec;
+  /** which of the order's special requests that line belongs to */
+  request?: number;
 }
 
 function OrderDetailsModal({
@@ -551,6 +591,9 @@ function OrderDetailsModal({
    * dialable Iraqi mobile, which the button below reports rather than hides.
    */
   const confirmHref = whatsappChatUrl(order.phone, buildOrderConfirmationMessage(order, "ar"));
+
+  /** The order's special requests, each gathered from the lines it became. */
+  const { requests } = useMemo(() => splitSpecialItems(order.items), [order]);
 
   /** The artwork to print for one line: buyer upload → chosen design → cover. */
   function itemImage(it: Order["items"][number]): string | undefined {
@@ -630,7 +673,9 @@ function OrderDetailsModal({
         push(
           `special:${index}`,
           () => ({
-            label: (lang === "ar" ? it.nameAr : it.nameEn) || it.nameAr,
+            // The request it belongs to carries the product's name.
+            label: requestLineLabel(spec, t),
+            request: requests.findIndex((r) => r.lines.some((l) => l.item === it)),
             folder: slug(spec.kind === "sticker" && spec.size ? `${job}-${n}-${spec.size}` : `${job}-${n}`, finish),
             accent: CUSTOM_ORDER_COLOR,
             ungrouped: false,
@@ -768,10 +813,11 @@ function OrderDetailsModal({
     }));
     // itemImage is a stable local helper over getProduct, which IS listed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order, lang, t, getProduct, categoryLabel, printMasters]);
+  }, [order, requests, lang, t, getProduct, categoryLabel, printMasters]);
 
   /**
-   * The order's lines as one list, with TRUE replicates folded together.
+   * The order's lines as one list, with TRUE replicates folded together. A
+   * special order's lines are not among them: each request is a row of its own.
    *
    * A replicate is the same request placed more than once: identical kind,
    * finish, note, price and — the part that decides it — the identical set of
@@ -787,10 +833,10 @@ function OrderDetailsModal({
     const out: { item: OrderItem; replicas: number; total: number }[] = [];
     const seen = new Map<string, number>(); // dup key -> index in `out`
     for (const it of order.items) {
-      // Catalogue and manual lines already carry their own count in `qty`,
-      // and a special order's lines are numbered sheets that match the sets
-      // above; only classic custom requests are folded.
-      if (it.spec || qtyMeaning(it) !== "pieces") {
+      if (it.spec) continue;
+      // Catalogue and manual lines already carry their own count in `qty`; only
+      // classic custom requests are folded.
+      if (qtyMeaning(it) !== "pieces") {
         out.push({ item: it, replicas: 1, total: it.lineTotal });
         continue;
       }
@@ -889,6 +935,179 @@ function OrderDetailsModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  /** One set of artwork: what it is, its pictures, and its own download. */
+  const artworkSet = (g: ArtworkGroup) => (
+      <div
+        key={g.folder}
+        className="rounded-2xl border p-3"
+        style={{
+          borderColor: `color-mix(in srgb, ${g.accent} 35%, transparent)`,
+          background: `color-mix(in srgb, ${g.accent} 5%, var(--surface))`,
+        }}
+      >
+        <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-[12px] font-bold text-ink" style={{ color: g.accent }}>
+            {g.label}
+          </span>
+          {/* The finish, right beside the kind: this is the line the
+              admin reads before loading the vinyl. */}
+          <FinishChip finish={g.finish} long />
+          <span className="text-[11px] font-semibold text-ink-3">
+            {!g.spec && `${g.urls.length} ${t("dash.itemsLabel")}`}
+            {/* Several CUSTOM requests of one kind pooled into a set.
+                This used to read "· ×2", the notation for "make two
+                of these" — it is not: it is two separate requests
+                whose artwork happens to print together. It now says
+                which it is, and is hidden for catalogue sets, where
+                every line contributes one design and the count only
+                ever repeated the number of thumbnails. */}
+            {g.base.startsWith("custom:") &&
+              g.requestCount > 1 &&
+              ` · ${t("dash.fromRequests")} ${g.requestCount}`}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              download(keyFor(g.folder, "designs"), [g], "designs", g.folder)
+            }
+            disabled={downloadingKey !== null}
+            className="tap ms-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition hover:text-white disabled:opacity-60"
+            style={{ borderColor: g.accent, color: g.accent }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = g.accent;
+              e.currentTarget.style.color = "#fff";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "";
+              e.currentTarget.style.color = g.accent;
+            }}
+          >
+            <Download size={12} />
+            {downloadingKey === keyFor(g.folder, "designs")
+              ? t("dash.downloading")
+              : t("dash.downloadGroup")}
+          </button>
+        </div>
+
+        {g.ungrouped && (
+          <p className="mb-2 text-[11px] font-semibold text-amber-600">
+            {t("dash.artworkUngrouped")}
+            {/* The item list below still knows each line's finish,
+                so send the admin there rather than leave a pooled
+                grid looking like it's all one thing. */}
+            {g.mixedFinish && ` ${t("dash.artworkMixedFinish")}`}
+          </p>
+        )}
+
+        <div className="grid grid-cols-5 gap-2">
+          {g.urls.map((url, i) => (
+            <a
+              key={`${url}-${i}`}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tap relative aspect-square overflow-hidden rounded-lg border border-line-2 transition hover:opacity-80"
+            >
+              <RetryImage src={url} alt="" fill sizes="72px" className="object-cover" />
+              {/* How many of this design, on the design itself. */}
+              {g.spec?.designs[i] && (
+                <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[11px] font-black tabular-nums text-white">
+                  {designMark(g.spec.designs[i], t)}
+                </span>
+              )}
+            </a>
+          ))}
+        </div>
+        {g.spec && <SheetToggle spec={g.spec} />}
+
+        {/* The production masters for this set, under the pictures
+            they belong to. The customer's own tracking page shows the
+            row above and nothing else; this half is the admin's, and
+            it is the half that gets printed. */}
+        {g.printUrls.length > 0 && (
+          <div
+            className="mt-2.5 rounded-xl border p-2.5"
+            style={{
+              borderColor: `color-mix(in srgb, ${PRINT_FILE_COLOR} 40%, transparent)`,
+              background: `color-mix(in srgb, ${PRINT_FILE_COLOR} 6%, transparent)`,
+            }}
+          >
+            <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold"
+                style={{ color: PRINT_FILE_COLOR }}
+              >
+                <Printer size={12} />
+                {t("dash.printFiles")}
+              </span>
+              <span className="text-[11px] font-semibold text-ink-3">
+                {g.printUrls.length} {t("dash.itemsLabel")}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  download(
+                    keyFor(g.folder, "print"),
+                    [g],
+                    "print",
+                    `${g.folder}-print`,
+                  )
+                }
+                disabled={downloadingKey !== null}
+                className="tap ms-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition hover:text-white disabled:opacity-60"
+                style={{ borderColor: PRINT_FILE_COLOR, color: PRINT_FILE_COLOR }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = PRINT_FILE_COLOR;
+                  e.currentTarget.style.color = "#fff";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "";
+                  e.currentTarget.style.color = PRINT_FILE_COLOR;
+                }}
+              >
+                <Download size={12} />
+                {downloadingKey === keyFor(g.folder, "print")
+                  ? t("dash.downloading")
+                  : t("dash.printDownloadGroup")}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-5 gap-2">
+              {g.printUrls.map((url, i) => (
+                <a
+                  key={`${url}-${i}`}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="tap relative aspect-square overflow-hidden rounded-lg border-2 transition hover:opacity-80"
+                  style={{ borderColor: PRINT_FILE_COLOR }}
+                >
+                  <RetryImage
+                    src={url}
+                    alt=""
+                    fill
+                    sizes="72px"
+                    className="object-cover"
+                  />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* A catalogue set with no masters at all. Said once, where
+            the admin is already looking for them, and it names where
+            they go — a silent absence reads as "this product needs no
+            print file", which is never true of a sticker. Custom
+            requests are exempt: the buyer's upload IS the file. */}
+        {g.printUrls.length === 0 && g.base.startsWith("product:") && (
+          <p className="mt-2 text-[11px] font-semibold leading-snug text-ink-3">
+            {t("dash.printMissing")}
+          </p>
+        )}
+      </div>
+  );
 
   const content = (
     <div className="fixed inset-0 z-[70] grid place-items-center p-4">
@@ -1012,177 +1231,37 @@ function OrderDetailsModal({
                 </button>
               )}
 
-              {groups.map((g) => (
-                <div
-                  key={g.folder}
-                  className="rounded-2xl border p-3"
-                  style={{
-                    borderColor: `color-mix(in srgb, ${g.accent} 35%, transparent)`,
-                    background: `color-mix(in srgb, ${g.accent} 5%, var(--surface))`,
-                  }}
-                >
-                  <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-[12px] font-bold text-ink" style={{ color: g.accent }}>
-                      {g.label}
-                    </span>
-                    {/* The finish, right beside the kind: this is the line the
-                        admin reads before loading the vinyl. */}
-                    <FinishChip finish={g.finish} long />
-                    <span className="text-[11px] font-semibold text-ink-3">
-                      {g.spec ? specSummary(g.spec, t) : `${g.urls.length} ${t("dash.itemsLabel")}`}
-                      {/* Several CUSTOM requests of one kind pooled into a set.
-                          This used to read "· ×2", the notation for "make two
-                          of these" — it is not: it is two separate requests
-                          whose artwork happens to print together. It now says
-                          which it is, and is hidden for catalogue sets, where
-                          every line contributes one design and the count only
-                          ever repeated the number of thumbnails. */}
-                      {g.base.startsWith("custom:") &&
-                        g.requestCount > 1 &&
-                        ` · ${t("dash.fromRequests")} ${g.requestCount}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        download(keyFor(g.folder, "designs"), [g], "designs", g.folder)
-                      }
-                      disabled={downloadingKey !== null}
-                      className="tap ms-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition hover:text-white disabled:opacity-60"
-                      style={{ borderColor: g.accent, color: g.accent }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.background = g.accent;
-                        e.currentTarget.style.color = "#fff";
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.background = "";
-                        e.currentTarget.style.color = g.accent;
-                      }}
-                    >
-                      <Download size={12} />
-                      {downloadingKey === keyFor(g.folder, "designs")
-                        ? t("dash.downloading")
-                        : t("dash.downloadGroup")}
-                    </button>
-                  </div>
-
-                  {g.ungrouped && (
-                    <p className="mb-2 text-[11px] font-semibold text-amber-600">
-                      {t("dash.artworkUngrouped")}
-                      {/* The item list below still knows each line's finish,
-                          so send the admin there rather than leave a pooled
-                          grid looking like it's all one thing. */}
-                      {g.mixedFinish && ` ${t("dash.artworkMixedFinish")}`}
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-5 gap-2">
-                    {g.urls.map((url, i) => (
-                      <a
-                        key={`${url}-${i}`}
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="tap relative aspect-square overflow-hidden rounded-lg border border-line-2 transition hover:opacity-80"
-                      >
-                        <RetryImage src={url} alt="" fill sizes="72px" className="object-cover" />
-                        {/* How many of this design, on the design itself. */}
-                        {g.spec?.designs[i] && (
-                          <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[11px] font-black tabular-nums text-white">
-                            {designMark(g.spec.designs[i], t)}
-                          </span>
-                        )}
-                      </a>
-                    ))}
-                  </div>
-                  {g.spec && <SheetToggle spec={g.spec} />}
-
-                  {/* The production masters for this set, under the pictures
-                      they belong to. The customer's own tracking page shows the
-                      row above and nothing else; this half is the admin's, and
-                      it is the half that gets printed. */}
-                  {g.printUrls.length > 0 && (
-                    <div
-                      className="mt-2.5 rounded-xl border p-2.5"
-                      style={{
-                        borderColor: `color-mix(in srgb, ${PRINT_FILE_COLOR} 40%, transparent)`,
-                        background: `color-mix(in srgb, ${PRINT_FILE_COLOR} 6%, transparent)`,
-                      }}
-                    >
-                      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span
-                          className="inline-flex items-center gap-1.5 text-[11px] font-bold"
-                          style={{ color: PRINT_FILE_COLOR }}
-                        >
-                          <Printer size={12} />
-                          {t("dash.printFiles")}
-                        </span>
-                        <span className="text-[11px] font-semibold text-ink-3">
-                          {g.printUrls.length} {t("dash.itemsLabel")}
-                        </span>
+              {requests.map((r, n) => {
+                const sets = groups.filter((g) => g.request === n);
+                if (sets.length === 0) return null;
+                const whole = `request-${n + 1}`;
+                return (
+                  <section
+                    key={whole}
+                    className="overflow-hidden rounded-2xl border-2"
+                    style={{ borderColor: `color-mix(in srgb, ${CUSTOM_ORDER_COLOR} 45%, transparent)` }}
+                  >
+                    <RequestHeader request={r} number={requests.length > 1 ? n + 1 : undefined} />
+                    <div className="space-y-2.5 p-2.5">
+                      {r.note && <ExpandableNote text={r.note} lines={3} className="px-1 text-[12px] text-ink-2" />}
+                      {sets.map(artworkSet)}
+                      {sets.length > 1 && (
                         <button
                           type="button"
-                          onClick={() =>
-                            download(
-                              keyFor(g.folder, "print"),
-                              [g],
-                              "print",
-                              `${g.folder}-print`,
-                            )
-                          }
+                          onClick={() => download(keyFor(whole, "designs"), sets, "designs", whole)}
                           disabled={downloadingKey !== null}
-                          className="tap ms-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition hover:text-white disabled:opacity-60"
-                          style={{ borderColor: PRINT_FILE_COLOR, color: PRINT_FILE_COLOR }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.background = PRINT_FILE_COLOR;
-                            e.currentTarget.style.color = "#fff";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.background = "";
-                            e.currentTarget.style.color = PRINT_FILE_COLOR;
-                          }}
+                          className="tap cta flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-white transition disabled:opacity-60"
+                          style={{ background: CUSTOM_ORDER_COLOR }}
                         >
-                          <Download size={12} />
-                          {downloadingKey === keyFor(g.folder, "print")
-                            ? t("dash.downloading")
-                            : t("dash.printDownloadGroup")}
+                          <Download size={14} />
+                          {downloadingKey === keyFor(whole, "designs") ? t("dash.downloading") : t("dash.downloadRequest")}
                         </button>
-                      </div>
-
-                      <div className="grid grid-cols-5 gap-2">
-                        {g.printUrls.map((url, i) => (
-                          <a
-                            key={`${url}-${i}`}
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="tap relative aspect-square overflow-hidden rounded-lg border-2 transition hover:opacity-80"
-                            style={{ borderColor: PRINT_FILE_COLOR }}
-                          >
-                            <RetryImage
-                              src={url}
-                              alt=""
-                              fill
-                              sizes="72px"
-                              className="object-cover"
-                            />
-                          </a>
-                        ))}
-                      </div>
+                      )}
                     </div>
-                  )}
-
-                  {/* A catalogue set with no masters at all. Said once, where
-                      the admin is already looking for them, and it names where
-                      they go — a silent absence reads as "this product needs no
-                      print file", which is never true of a sticker. Custom
-                      requests are exempt: the buyer's upload IS the file. */}
-                  {g.printUrls.length === 0 && g.base.startsWith("product:") && (
-                    <p className="mt-2 text-[11px] font-semibold leading-snug text-ink-3">
-                      {t("dash.printMissing")}
-                    </p>
-                  )}
-                </div>
-              ))}
+                  </section>
+                );
+              })}
+              {groups.filter((g) => g.request === undefined).map(artworkSet)}
 
               {downloadError && (
                 <p className="text-center text-[11px] font-semibold text-red-500">
@@ -1301,8 +1380,20 @@ function OrderDetailsModal({
             )}
           </div>
 
-          {/* Items */}
+          {/* Items: the special requests, then what came off the shelf */}
           <ul className="space-y-2">
+            {requests.map((r, n) => (
+              <li
+                key={r.key}
+                className="overflow-hidden rounded-xl border"
+                style={{ borderColor: `color-mix(in srgb, ${CUSTOM_ORDER_COLOR} 40%, transparent)` }}
+              >
+                <RequestHeader request={r} number={requests.length > 1 ? n + 1 : undefined} />
+              </li>
+            ))}
+            {requests.length > 0 && lines.length > 0 && (
+              <li className="pt-1 text-[11px] font-bold text-ink-3">{t("orders.shopItems")}</li>
+            )}
             {lines.map(({ item: it, replicas, total }, i) => {
               const itemName = lang === "ar" ? it.nameAr : it.nameEn;
               const variant = lang === "ar" ? it.itemNameAr : it.itemNameEn;
@@ -1327,8 +1418,6 @@ function OrderDetailsModal({
                */
               const custom = qtyMeaning(it) === "pieces";
               const pieces = custom ? it.qty : 1;
-              // A special order's line says what to make in its own words
-              // (stickers on the sheet, medals by size), never as a multiple.
               const copies = custom ? replicas : it.qty;
               const multiple = copies > 1;
               return (
@@ -1395,7 +1484,7 @@ function OrderDetailsModal({
                         title={t("dash.piecesTitle")}
                         className="rounded-md bg-violet-500/12 px-2 py-0.5 text-[12px] font-black tabular-nums text-violet-600"
                       >
-                        {it.spec ? specSummary(it.spec, t) : `${pieces} ${t("dash.piecesChip")}`}
+                        {pieces} {t("dash.piecesChip")}
                       </span>
                       {/* HOW MANY of it to make. The only number on the row that
                           is ever brand-red, so red on this row always means the

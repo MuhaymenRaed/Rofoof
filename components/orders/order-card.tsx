@@ -7,9 +7,9 @@ import { useStore } from "@/components/providers/store-provider";
 import { StatusPill } from "@/components/ui/status-pill";
 import { OrderTracker } from "@/components/ui/order-tracker";
 import { Package, Droplet, Sparkles, X } from "@/components/icons";
-import { SheetToggle } from "@/components/special/sheet-toggle";
+import { OrderRequest } from "@/components/special/order-request";
 import { formatPrice } from "@/lib/format";
-import { specSummary } from "@/lib/special";
+import { splitSpecialItems } from "@/lib/special";
 import {
   statusStyle,
   orderItemImage,
@@ -35,11 +35,14 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
   // with retries on a dropped request, rather than a raw Storage link that
   // leaves the site and shows the browser's broken-image glyph when it fails.
   // Deduped because the viewer keys its thumbnail strip by URL.
-  const lineImages = order.items.map((item) => orderItemImage(item, getProduct(item.productId)));
-  // The same design on two sticker sheets is one picture here.
-  const artwork = Array.from(new Set(order.customImages));
+  // Each special request is one box with its own pictures; the rest of the order
+  // is a list of lines.
+  const { requests, rest } = splitSpecialItems(order.items);
+  const requestImages = requests.flatMap((r) => r.lines.flatMap((l) => l.spec.designs.map((d) => d.url)));
+  const lineImages = rest.map((item) => orderItemImage(item, getProduct(item.productId)));
+  const artwork = Array.from(new Set(order.customImages)).filter((url) => !requestImages.includes(url));
   const viewerImages = Array.from(
-    new Set([...artwork, ...lineImages.filter((u): u is string => !!u)]),
+    new Set([...requestImages, ...artwork, ...lineImages.filter((u): u is string => !!u)]),
   );
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   function openViewer(src: string) {
@@ -86,8 +89,21 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
           <StatusPill status={order.status} />
         </div>
 
-        {/* Custom request artwork (shown whenever the order carries any, even
-            when it also has regular products) */}
+        {requests.length > 0 && (
+          <div className="mt-4 space-y-3">
+            {requests.map((r, i) => (
+              <OrderRequest
+                key={r.key}
+                request={r}
+                number={requests.length > 1 ? i + 1 : undefined}
+                onOpenImage={openViewer}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Classic custom requests' artwork (shown whenever the order carries
+            any, even when it also has regular products) */}
         {artwork.length > 0 && (
           <div className="mt-4">
             <p className="mb-1.5 flex items-center gap-2 text-[11px] font-bold text-ink-3">
@@ -121,73 +137,75 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
             package wants to see which one is coming. Same rule as the admin
             board. Tapping opens the full-size viewer, since 56px is for
             recognising a design, not inspecting it. */}
-        <ul className="mt-4 space-y-2.5 border-t border-line-2 pt-4">
-          {order.items.map((item, idx) => {
-            const product = getProduct(item.productId);
-            const image = lineImages[idx];
-            const name = lang === "ar" ? item.nameAr : item.nameEn;
-            const variant = lang === "ar" ? item.itemNameAr : item.itemNameEn;
-            const tint = product
-              ? `color-mix(in srgb, ${product.color} 14%, var(--surface))`
-              : "var(--surface-2)";
-            return (
-              <li key={idx}>
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="flex min-w-0 items-center gap-3 text-ink-2">
-                    {image ? (
-                      <button
-                        type="button"
-                        onClick={() => openViewer(image)}
-                        aria-label={variant ? `${name} — ${variant}` : name}
-                        className="tap relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 transition hover:opacity-80"
-                        style={{
-                          background: tint,
-                          // The same "this opens" edge the custom strip wears,
-                          // in the product's own colour instead of the custom one.
-                          borderColor: product
-                            ? `color-mix(in srgb, ${product.color} 40%, transparent)`
-                            : "var(--line-2)",
-                        }}
-                      >
-                        <RetryImage src={image} alt="" fill sizes="56px" className="object-cover" />
-                      </button>
-                    ) : (
-                      <span
-                        className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-2xl"
-                        style={{ background: tint }}
-                      >
-                        {product?.emoji ? product.emoji : <Package size={18} className="text-ink-3" />}
-                      </span>
-                    )}
-                    <span className="min-w-0">
-                      <span className="line-clamp-2 font-semibold text-ink">
-                        {name}
-                        {variant && <span className="text-ink-3"> — {variant}</span>}
-                      </span>
-                      <span className="flex flex-wrap items-center gap-1.5 text-[10px] text-ink-3">
-                        {item.spec ? specSummary(item.spec, t) : `× ${item.qty}`}
-                        {item.freeQty > 0 && (
-                          <span className="font-bold text-emerald-600">
-                            ({item.freeQty} {t("cart.free")})
-                          </span>
-                        )}
-                        {item.waterproof && (
-                          <span className="inline-flex items-center gap-0.5 font-bold text-sky-600">
-                            <Droplet size={9} /> {t("badge.waterproof")}
-                          </span>
-                        )}
+        {rest.length > 0 && (
+          <ul className="mt-4 space-y-2.5 border-t border-line-2 pt-4">
+            {requests.length > 0 && <li className="text-[11px] font-bold text-ink-3">{t("orders.shopItems")}</li>}
+            {rest.map((item, idx) => {
+              const product = getProduct(item.productId);
+              const image = lineImages[idx];
+              const name = lang === "ar" ? item.nameAr : item.nameEn;
+              const variant = lang === "ar" ? item.itemNameAr : item.itemNameEn;
+              const tint = product
+                ? `color-mix(in srgb, ${product.color} 14%, var(--surface))`
+                : "var(--surface-2)";
+              return (
+                <li key={idx}>
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="flex min-w-0 items-center gap-3 text-ink-2">
+                      {image ? (
+                        <button
+                          type="button"
+                          onClick={() => openViewer(image)}
+                          aria-label={variant ? `${name} — ${variant}` : name}
+                          className="tap relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 transition hover:opacity-80"
+                          style={{
+                            background: tint,
+                            // The same "this opens" edge the custom strip wears,
+                            // in the product's own colour instead of the custom one.
+                            borderColor: product
+                              ? `color-mix(in srgb, ${product.color} 40%, transparent)`
+                              : "var(--line-2)",
+                          }}
+                        >
+                          <RetryImage src={image} alt="" fill sizes="56px" className="object-cover" />
+                        </button>
+                      ) : (
+                        <span
+                          className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-2xl"
+                          style={{ background: tint }}
+                        >
+                          {product?.emoji ? product.emoji : <Package size={18} className="text-ink-3" />}
+                        </span>
+                      )}
+                      <span className="min-w-0">
+                        <span className="line-clamp-2 font-semibold text-ink">
+                          {name}
+                          {variant && <span className="text-ink-3"> — {variant}</span>}
+                        </span>
+                        <span className="flex flex-wrap items-center gap-1.5 text-[10px] text-ink-3">
+                          × {item.qty}
+                          {item.freeQty > 0 && (
+                            <span className="font-bold text-emerald-600">
+                              ({item.freeQty} {t("cart.free")})
+                            </span>
+                          )}
+                          {item.waterproof && (
+                            <span className="inline-flex items-center gap-0.5 font-bold text-sky-600">
+                              <Droplet size={9} /> {t("badge.waterproof")}
+                            </span>
+                          )}
+                        </span>
                       </span>
                     </span>
-                  </span>
-                  <span className="shrink-0 font-bold text-ink-2">
-                    {formatPrice(item.lineTotal, lang)}
-                  </span>
-                </div>
-                {item.spec && <SheetToggle spec={item.spec} />}
-              </li>
-            );
-          })}
-        </ul>
+                    <span className="shrink-0 font-bold text-ink-2">
+                      {formatPrice(item.lineTotal, lang)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
         {/* Money breakdown — always itemized so the total is fully transparent:
             products − discount + delivery. Computed here (not the stored total)

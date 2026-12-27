@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { RetryImage } from "@/components/ui/retry-image";
+import { AudioField, type Track } from "@/components/dashboard/audio-field";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import {
@@ -16,6 +17,7 @@ import {
   Package,
   Printer,
   Download,
+  Sound,
 } from "@/components/icons";
 import {
   canBeWaterproof,
@@ -223,6 +225,9 @@ export function ProductEditorModal({
   const [waterproof, setWaterproof] = useState(false);
   const [surcharge, setSurcharge] = useState("0");
   const [allowCustom, setAllowCustom] = useState(false);
+  /** the mp3 that plays while the product's window is open */
+  const [music, setMusic] = useState<Track>({ url: "", title: "" });
+  const [musicBusy, setMusicBusy] = useState(false);
   /** home-page showcase rails this product belongs to */
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [rows, setRows] = useState<ImageRow[]>([]);
@@ -313,6 +318,7 @@ export function ProductEditorModal({
     setWaterproof(product?.waterproof ?? false);
     setSurcharge(String(product?.waterproofSurcharge ?? 0));
     setAllowCustom(product?.allowCustomImage ?? false);
+    setMusic({ url: product?.musicUrl ?? "", title: product?.musicTitle ?? "" });
     setGroupIds(
       product
         ? storeFeaturedGroups.filter((g) => g.productIds.includes(product.id)).map((g) => g.id)
@@ -972,6 +978,11 @@ export function ProductEditorModal({
         // Omitted entirely until the stored masters have been read back, so a
         // form that does not know them cannot overwrite them with its blanks.
         ...(printLoaded ? { printImages: finalRows.map((r) => r.printUrl) } : {}),
+        // Sent only when it changed, so an ordinary save asks nothing of a
+        // database that hasn't got the column yet.
+        ...(music.url !== (product?.musicUrl ?? "") || music.title.trim() !== (product?.musicTitle ?? "")
+          ? { music: { url: music.url, title: music.title.trim() } }
+          : {}),
         color,
         categories: selectedCats,
         // drop any subcategory whose parent category was unselected
@@ -1001,8 +1012,8 @@ export function ProductEditorModal({
       // the modal left open, because the admin would otherwise walk away
       // believing those files are attached. Pressing Save again after running
       // the migration finishes the job — see `createdId`.
-      if (res.warning === "print_images_missing") {
-        setWarning(t("dash.printMigration"));
+      if (res.warning) {
+        setWarning(t(res.warning === "music_missing" ? "dash.product.musicMigration" : "dash.printMigration"));
         // Everything else about the product DID save, so the list behind the
         // modal is brought up to date rather than left showing the old row.
         router.refresh();
@@ -1054,6 +1065,8 @@ export function ProductEditorModal({
         image: cardImageUrl || coverUrl,
         images: finalRows.map((r) => r.url),
         printImages: finalRows.map((r) => r.printUrl),
+        musicUrl: music.url || undefined,
+        musicTitle: (music.url && music.title.trim()) || undefined,
         color,
         category: selectedCats[0] ?? "",
         categories: selectedCats,
@@ -2070,6 +2083,21 @@ export function ProductEditorModal({
             </label>
           )}
 
+          {/* The product's own music, heard while its window is open */}
+          <div className="rounded-xl border border-line-2 bg-surface-2/40 p-3">
+            <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+              <Sound size={16} className="text-brand" />
+              {t("dash.product.music")}
+            </span>
+            <span className="mt-0.5 mb-3 block text-[11px] leading-snug text-ink-3">{t("dash.product.musicHint")}</span>
+            <AudioField
+              track={music}
+              onTrack={(url) => setMusic((m) => ({ url, title: url ? m.title : "" }))}
+              onTitle={(title) => setMusic((m) => ({ ...m, title }))}
+              onBusy={setMusicBusy}
+            />
+          </div>
+
           {/* Showcase rails this product appears in on the home page */}
           {storeFeaturedGroups.length > 0 && (
             <div className="rounded-xl border border-line-2 bg-surface-2/40 p-3">
@@ -2150,7 +2178,7 @@ export function ProductEditorModal({
             </button>
             <button
               type="submit"
-              disabled={pending}
+              disabled={pending || musicBusy}
               className="tap cta rounded-xl bg-brand px-5 py-2.5 text-sm font-bold text-white transition disabled:opacity-60"
             >
               {uploading

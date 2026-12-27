@@ -42,7 +42,7 @@ export function SectionsManager({
 }: {
   /** product ids by units ordered, most first */
   popularity: string[];
-  /** docs/sections-and-notifications.sql hasn't been run */
+  /** the SQL behind the newest fields hasn't been run */
   missing: boolean;
 }) {
   const { t, lang, products, categories, sectionStyles, siteSettings } = useCatalog();
@@ -136,15 +136,18 @@ export function SectionsManager({
         {list.visible.map((page, i) => {
           const row = revealedRow(list, i);
           const style = styleOf(page.code);
-          const image = style.imageUrl || page.cover;
+          const image = style.coverUrl || style.imageUrl || page.cover;
+          // The home page's two tracks have a panel of their own, above.
+          const music = page.code === HOME_SECTION ? "" : style.musicUrl;
           // A switch only where it has something to switch: with no season on
           // and no shapes of its own, "on" and "off" would look the same.
           const canFall = lookFor({ ...style, particlesActive: true }, siteSettings.season) !== null;
           const summary = [
             style.imageUrl && t("dash.sections.hasImage"),
+            style.coverUrl && t("dash.sections.hasCover"),
             style.particleImages.length > 0 &&
               t("dash.sections.hasShapes").replace("{n}", String(style.particleImages.length)),
-            style.musicUrl && (style.musicTitle || t("dash.sections.music")),
+            music && (style.musicTitle || t("dash.sections.music")),
           ].filter(Boolean);
           return (
             <li key={page.code} className={`p-4 sm:px-5 ${row.className ?? ""}`} style={row.style}>
@@ -168,7 +171,6 @@ export function SectionsManager({
                 <button
                   type="button"
                   onClick={() => setEditing(page.code)}
-                  disabled={missing}
                   className="tap inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line px-3.5 py-2 text-xs font-bold text-ink-2 transition hover:border-brand hover:text-brand disabled:opacity-50"
                 >
                   <Pencil size={14} />
@@ -176,7 +178,7 @@ export function SectionsManager({
                 </button>
               </div>
 
-              {!missing && (canFall || style.musicUrl) && (
+              {(canFall || music) && (
                 <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2.5 ps-[3.875rem]">
                   {canFall && (
                     <span className="flex items-center gap-2 text-[11px] font-semibold text-ink-2">
@@ -190,7 +192,7 @@ export function SectionsManager({
                       />
                     </span>
                   )}
-                  {style.musicUrl && (
+                  {music && (
                     <span className="flex items-center gap-2 text-[11px] font-semibold text-ink-2">
                       <Sound size={14} className="text-accent-2" />
                       {t("dash.sections.music")}

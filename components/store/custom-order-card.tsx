@@ -23,11 +23,6 @@ export function CustomOrderCard() {
   return (
     <Link
       href="/special"
-      // Anchor for the guided tour's custom-order step (see lib/tour/steps.ts).
-      // It sits on the link itself rather than a wrapper: the tour measures
-      // this element to draw its spotlight, and a `display: contents` wrapper
-      // has no box to measure.
-      id="tour-custom-order"
       style={style}
       // Same lift as a ProductCard, from the one motion definition, so the two
       // kinds of tile in a catalogue row behave identically under the pointer.

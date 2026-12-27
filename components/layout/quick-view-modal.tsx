@@ -16,6 +16,7 @@ import {
   ChevronEnd,
   Search,
 } from "@/components/icons";
+import { ProductSound } from "@/components/layout/product-sound";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { PriceLadder } from "@/components/ui/price-ladder";
 import { Lightbox } from "@/components/ui/lightbox";
@@ -494,6 +495,11 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
 
         <h2 className="text-xl font-black leading-tight text-ink">{name}</h2>
         <p className="mt-0.5 text-sm text-ink-3">{sub}</p>
+        {product.musicUrl && (
+          <div className="mt-3">
+            <ProductSound url={product.musicUrl} title={product.musicTitle} />
+          </div>
+        )}
         {/* The "tap to expand" hint moved onto the photo itself — see the
             badge in the media blocks above. A line of text under the title was
             both easy to miss and a row of vertical space this panel needs. */}

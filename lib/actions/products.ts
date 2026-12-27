@@ -10,6 +10,7 @@ import { revalidateCatalog } from "@/lib/cache";
 import { getInventory, type InventoryPage } from "@/lib/data/dashboard";
 import { getStockIndex, type StockFilter, type StockCounts } from "@/lib/data/stock";
 import { cardImageOf } from "@/lib/products";
+import { isR2Url } from "@/lib/r2";
 import type { CategoryGroup, CategoryInfo, SubcategoryInfo } from "@/lib/products";
 
 const upsertProductSchema = z.object({
@@ -68,6 +69,13 @@ const upsertProductSchema = z.object({
   printImages: z
     .array(z.union([z.literal(""), z.string().url()]))
     .max(120)
+    .optional(),
+  /** The product's own mp3 ("" = none). Absent = it wasn't touched. */
+  music: z
+    .object({
+      url: z.string().max(500).refine((u) => u === "" || isR2Url(u), "not_our_media"),
+      title: z.string().trim().max(120),
+    })
     .optional(),
   color: z
     .string()
@@ -216,8 +224,8 @@ function tidyPrintImages(images: string[], printImages: string[]): string[] {
 }
 
 /**
- * PostgREST's "products.print_images isn't there yet" — in BOTH of the two
- * shapes it comes in, which are not the same error.
+ * PostgREST's "that products column isn't there yet" (print_images, music_url)
+ * — in BOTH of the two shapes it comes in, which are not the same error.
  *
  *   PGRST204  what a WRITE returns: "Could not find the 'print_images' column
  *             of 'products' in the schema cache". PostgREST resolves the
@@ -235,10 +243,10 @@ function tidyPrintImages(images: string[], printImages: string[]): string[] {
  * The message is still checked, so an unrelated unknown column is reported as
  * the error it is instead of being quietly retried away.
  */
-function isMissingPrintImages(error: { code?: string; message?: string } | null): boolean {
+function isMissingColumn(error: { code?: string; message?: string } | null, name: RegExp): boolean {
   if (!error) return false;
   const missing = error.code === "PGRST204" || error.code === "42703";
-  return missing && /print_images/.test(error.message ?? "");
+  return missing && name.test(error.message ?? "");
 }
 
 export interface UpsertProductResult {
@@ -249,9 +257,10 @@ export interface UpsertProductResult {
    * `print_images_missing` means docs/product-print-images.sql hasn't been run,
    * so the print masters the admin just uploaded are sitting in the bucket
    * unreferenced. Reported rather than swallowed: the files are real work and
-   * the admin would otherwise believe they are attached.
+   * the admin would otherwise believe they are attached. `music_missing` is the
+   * same for the product's mp3 (docs/00-RUN-THIS.sql).
    */
-  warning?: "print_images_missing";
+  warning?: "print_images_missing" | "music_missing";
 }
 
 /** Create or fully update a product (admin). Categories replace the whole set. */
@@ -332,10 +341,21 @@ export async function upsertProductAction(
   // an update — an insert carrying an unknown column fails outright, so a new
   // product would not save at all on an un-migrated database.
   let warning: UpsertProductResult["warning"];
-  let { error } = await save(printImages ? { print_images: printImages } : {});
-  if (isMissingPrintImages(error)) {
+  let extra: Record<string, unknown> = {
+    ...(printImages ? { print_images: printImages } : {}),
+    ...(p.music ? { music_url: p.music.url, music_title: p.music.url ? p.music.title : "" } : {}),
+  };
+  let { error } = await save(extra);
+  // Each came with an SQL file of its own, so either can be the missing one.
+  if ("music_url" in extra && isMissingColumn(error, /music_(url|title)/)) {
+    if (p.music?.url) warning = "music_missing";
+    extra = printImages ? { print_images: printImages } : {};
+    ({ error } = await save(extra));
+  }
+  if ("print_images" in extra && isMissingColumn(error, /print_images/)) {
     if (printImages && printImages.length > 0) warning = "print_images_missing";
-    ({ error } = await save({}));
+    delete extra.print_images;
+    ({ error } = await save(extra));
   }
   if (error) return { ok: false, error: error.message };
 
