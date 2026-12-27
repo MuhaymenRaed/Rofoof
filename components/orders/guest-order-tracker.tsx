@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import { OrderCard } from "@/components/orders/order-card";
 import { CancelDialog } from "@/components/orders/cancel-dialog";
 import { Search, Package, ChevronEnd, Check } from "@/components/icons";
 import { trackOrderAction, cancelGuestOrderAction } from "@/lib/actions/orders";
 import { sanitizePhoneInput } from "@/lib/contact";
+import { deviceOrders, rememberOrder } from "@/lib/device-orders";
 import type { Order } from "@/lib/products";
 
 /**
@@ -38,12 +40,30 @@ export function GuestOrderTracker() {
       const res = await trackOrderAction({ code: code.trim(), phone: phone.trim() });
       if (res.ok) {
         setOrder(res.order);
+        // From here on this device's bell says when it moves.
+        rememberOrder(res.order.code, phone.trim());
       } else {
         setOrder(null);
         setNotFound(true);
       }
     });
   }
+
+  // From the bell: the order was placed on this device, so nothing to type.
+  const wanted = useSearchParams().get("code");
+  useEffect(() => {
+    const known = wanted ? deviceOrders().find((o) => o.code === wanted) : undefined;
+    if (!known) return;
+    startTransition(async () => {
+      const res = await trackOrderAction({ code: known.code, phone: known.phone }).catch(
+        () => ({ ok: false }) as const,
+      );
+      setCode(known.code);
+      setPhone(known.phone);
+      setOrder(res.ok ? res.order : null);
+      setNotFound(!res.ok);
+    });
+  }, [wanted]);
 
   // Re-fetch after a failed cancel (e.g. the order just got accepted) so the
   // shown status — and the cancel button's visibility — stay accurate.

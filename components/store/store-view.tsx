@@ -766,12 +766,13 @@ export function StoreView({
           />
         )}
 
-        {/* Filter panel: inline column on lg, slide-over on mobile */}
+        {/* Filter panel: inline column on lg, slide-over on mobile. Hidden once
+            it is out of view, or its shadow leaks along the edge of the page. */}
         <aside
-          className={`fixed inset-y-0 end-0 z-40 w-80 max-w-[85%] overflow-y-auto bg-surface p-5 shadow-2xl transition-transform duration-300 lg:static lg:z-auto lg:w-64 lg:max-w-none lg:shrink-0 lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none ${
+          className={`fixed inset-y-0 end-0 z-40 w-80 max-w-[85%] overflow-y-auto bg-surface p-5 shadow-2xl transition-[translate,visibility] duration-300 lg:static lg:z-auto lg:w-64 lg:max-w-none lg:shrink-0 lg:overflow-visible lg:bg-transparent lg:p-0 lg:shadow-none ${
             filtersOpen
               ? "translate-x-0 lg:block"
-              : "ltr:translate-x-full rtl:-translate-x-full lg:hidden"
+              : "invisible ltr:translate-x-full rtl:-translate-x-full lg:hidden"
           }`}
         >
           <div className="lg:sticky lg:top-24">

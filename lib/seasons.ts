@@ -19,8 +19,9 @@ export const SEASON_IDS = ["none", "christmas"] as const;
 export type SeasonId = (typeof SEASON_IDS)[number];
 export type ActiveSeasonId = Exclude<SeasonId, "none">;
 
-/** Every shape the sprite sheet can draw. */
+/** Every shape the sprite sheet can draw, plus the admin's own PNGs ("image"). */
 export type ParticleKind =
+  | "image"
   | "flake"
   | "crystal"
   | "sparkle"

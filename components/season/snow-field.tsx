@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { SeasonSprites, spriteId } from "@/components/season/season-sprites";
@@ -13,11 +13,71 @@ import {
   makeParticles,
   particleCount,
   readFxTier,
-  whenIdle,
   type FieldRole,
   type Particle,
 } from "@/components/season/particles";
-import { seasonDef, type ActiveSeasonId } from "@/lib/seasons";
+import { seasonDef, type ParticleKind } from "@/lib/seasons";
+import { sectionForPath, type SectionStyle } from "@/lib/sections";
+import { whenIdle } from "@/lib/when-idle";
+
+/**
+ * What falls on a page.
+ *
+ * A section with the admin's own shapes uses those; otherwise the season's
+ * shapes fall, when a season is on. A section whose falling shapes are switched
+ * off has none — the season's included, because "off" is an answer, not a gap.
+ */
+export type Look =
+  | { key: string; kinds: ParticleKind[]; introKinds: ParticleKind[] }
+  | { key: string; images: string[] };
+
+export function lookFor(
+  style: SectionStyle | undefined,
+  season: Parameters<typeof seasonDef>[0],
+): Look | null {
+  if (style && !style.particlesActive) return null;
+  if (style && style.particleImages.length > 0) {
+    return { key: `images:${style.code}:${style.particleImages.join("|")}`, images: style.particleImages };
+  }
+  const def = seasonDef(season);
+  return def ? { key: `season:${def.id}`, kinds: def.ambient, introKinds: def.intro } : null;
+}
+
+/** The look of the page being viewed. */
+function usePageLook(): Look | null {
+  const { siteSettings, sectionStyles } = useCatalog();
+  const pathname = usePathname();
+  return useMemo(() => {
+    const code = sectionForPath(pathname);
+    return lookFor(code ? sectionStyles[code] : undefined, siteSettings.season);
+  }, [pathname, sectionStyles, siteSettings.season]);
+}
+
+const shapesOf = (look: Look, intro: boolean) =>
+  "images" in look ? { images: look.images } : { kinds: intro ? look.introKinds : look.kinds };
+
+/**
+ * Decode a look's PNGs before anything falls. An image that arrives mid-fall
+ * would pop in out of nowhere; one that never arrives is dropped, and if none
+ * do, nothing falls — decoration is never worth an error on screen.
+ */
+async function ready(look: Look): Promise<Look | null> {
+  if (!("images" in look)) return look;
+  const ok = await Promise.all(
+    look.images.map(async (src) => {
+      const img = new Image();
+      img.src = src;
+      try {
+        await img.decode();
+        return src;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const images = ok.filter((s): s is string => s !== null);
+  return images.length > 0 ? { ...look, images } : null;
+}
 
 /**
  * One particle: placed and sized here, moved only by animateParticles(). One
@@ -37,51 +97,60 @@ function ParticleSpan({ p }: { p: Particle }) {
         marginTop: `${(-p.size * 2).toFixed(1)}px`,
       }}
     >
-      <svg>
-        <use href={`#${spriteId(p.kind)}`} />
-      </svg>
+      {p.src ? (
+        // Decoded in ready() before it renders, and purely decorative: none of
+        // RetryImage's retries or its offline notice belong on a snowflake.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={p.src} alt="" draggable={false} decoding="async" className="h-full w-full object-contain" />
+      ) : (
+        <svg>
+          <use href={`#${spriteId(p.kind)}`} />
+        </svg>
+      )}
     </span>
   );
 }
 
 /**
- * Particles for the season that is on, built once the page is idle and sized
- * to this device. Null while there is nothing to show: no season, reduced
- * motion, or not mounted yet (nothing renders on the server — the snow is
- * random per visit, and the page's first paint has better things to do).
+ * Particles for a look, built once the page is idle and sized to this device.
+ * Null while there is nothing to show: no look, reduced motion, or not mounted
+ * yet (nothing renders on the server — the snow is random per visit, and the
+ * page's first paint has better things to do).
  */
-function useSeasonParticles(role: Exclude<FieldRole, "intro">): Particle[] | null {
-  const { siteSettings } = useCatalog();
-  const def = seasonDef(siteSettings.season);
-  const [built, setBuilt] = useState<{ id: ActiveSeasonId; particles: Particle[] } | null>(null);
+function useParticles(look: Look | null, role: Exclude<FieldRole, "intro">): Particle[] | null {
+  const [built, setBuilt] = useState<{ key: string; particles: Particle[] } | null>(null);
 
   useEffect(() => {
-    if (!def) return;
+    if (!look) return;
+    let gone = false;
     let cancelWait = () => {};
     const cancelIdle = whenIdle(() => {
       const tier = readFxTier();
       if (tier === "off") return;
       // Not while the welcome flurry is playing — see holdAmbient().
-      cancelWait = afterIntro(() =>
+      cancelWait = afterIntro(async () => {
+        const loaded = await ready(look);
+        if (gone || !loaded) return;
         setBuilt({
-          id: def.id,
-          particles: makeParticles(def.ambient, particleCount(role, tier, window.innerWidth), role),
-        }),
-      );
+          key: look.key,
+          particles: makeParticles(shapesOf(loaded, false), particleCount(role, tier, window.innerWidth), role),
+        });
+      });
     });
     return () => {
+      gone = true;
       cancelIdle();
       cancelWait();
     };
-  }, [def, role]);
+  }, [look, role]);
 
-  // Switched off (or to another season) since the field was built.
-  if (!def || !built || built.id !== def.id) return null;
+  // Switched off (or changed) since the field was built.
+  if (!look || !built || built.key !== look.key) return null;
   return built.particles;
 }
 
 /**
- * The calm drift of snow.
+ * The calm drift behind a page or inside a card.
  *
  * `role="page"` is the layer behind every storefront page (mounted once, by
  * SeasonLayer). It stops short of the sticky header and of the phone's tab
@@ -91,11 +160,15 @@ function useSeasonParticles(role: Exclude<FieldRole, "intro">): Particle[] | nul
  * can see through the frost anyway.
  *
  * `role="hero"` sits inside a card, behind its text: give the parent
- * `relative isolate` and put this first. It pauses (and fades) while any of it
- * is under the header — the same glass — or off screen.
+ * `relative isolate` and put this first. It pauses (and fades) while most of
+ * it is under the header — the same glass — or off screen.
+ *
+ * `look` overrides the page's own look, for the dashboard's previews.
  */
-export function SnowField({ role }: { role: Exclude<FieldRole, "intro"> }) {
-  const particles = useSeasonParticles(role);
+export function SnowField({ role, look: override }: { role: Exclude<FieldRole, "intro">; look?: Look | null }) {
+  const pageLook = usePageLook();
+  const look = override === undefined ? pageLook : override;
+  const particles = useParticles(look, role);
   const fieldRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -164,52 +237,57 @@ export function SnowField({ role }: { role: Exclude<FieldRole, "intro"> }) {
 }
 
 /**
- * The site-wide seasonal layer, mounted once in the root layout.
+ * The site-wide falling layer, mounted once in the root layout.
  *
- * The sprite sheet is always there while a season is on (the hero, the
- * welcome flurry and the dashboard preview all draw from it). The page layer
- * is skipped on the dashboard: it is a work screen with long lists, and the
- * admin sees the effect on the shop itself.
+ * The sprite sheet is there while a season is on (the hero, the welcome flurry
+ * and the dashboard previews all draw from it). The page layer is skipped on
+ * the dashboard: it is a work screen with long lists, and the admin sees the
+ * effect on the shop itself.
  */
 export function SeasonLayer() {
   const { siteSettings } = useCatalog();
   const pathname = usePathname();
-  if (siteSettings.season === "none") return null;
   const onDashboard = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
   return (
     <>
-      <SeasonSprites />
-      {!onDashboard && <SnowField role="page" />}
+      {siteSettings.season !== "none" && <SeasonSprites />}
+      {!onDashboard && (
+        <>
+          {/* First, so it can hold the drift before the drift schedules itself. */}
+          <SeasonIntro />
+          <SnowField role="page" />
+        </>
+      )}
     </>
   );
 }
 
-const introKey = (id: ActiveSeasonId) => `rofoof.seasonIntro.${id}`;
-
 /**
- * The welcome flurry: snow and sweets tumbling over the home page for a few
- * seconds, once per visit.
+ * The welcome flurry: shapes tumbling over a page for a few seconds, once per
+ * visit.
  *
- * "Per visit" is per browser session (sessionStorage): every time someone
- * opens the shop they get it once on the home page, and coming back to the
- * home page from the store in the same visit doesn't replay it.
+ * "Per visit" is per browser session (sessionStorage), per page: every time
+ * someone opens the shop they get the home page's flurry once, and each section
+ * with shapes of its own greets them once too. Coming back within the same
+ * visit doesn't replay it. A section without its own shapes has no flurry —
+ * the season already greeted them at the door.
  *
  * It waits for the tab to be visible and the page to be idle, so a shopper who
  * opened the shop in a background tab sees it when they arrive, and nobody's
  * first second is spent animating instead of loading.
  *
- * `replay` (a number that changes) plays it again regardless — the dashboard's
- * preview button.
+ * `replay` (a number that changes) plays it again regardless, and `look`
+ * overrides what falls — the dashboard's previews use both.
  */
-export function SeasonIntro({ replay = 0 }: { replay?: number }) {
-  const { siteSettings } = useCatalog();
-  const def = seasonDef(siteSettings.season);
-  const [run, setRun] = useState<{ key: number; id: ActiveSeasonId; particles: Particle[] } | null>(
-    null,
-  );
+export function SeasonIntro({ replay = 0, look: override }: { replay?: number; look?: Look | null }) {
+  const pageLook = usePageLook();
+  const pathname = usePathname();
+  const look = override === undefined ? pageLook : override;
+  const code = sectionForPath(pathname);
+  const [run, setRun] = useState<{ id: number; key: string; particles: Particle[] } | null>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
   // Held from the moment the flurry knows it will play until its last flake
-  // lands, so the calm snow waits for it instead of running alongside.
+  // lands, so the calm drift waits for it instead of running alongside.
   const releaseRef = useRef<(() => void) | null>(null);
   const release = useCallback(() => {
     releaseRef.current?.();
@@ -217,36 +295,40 @@ export function SeasonIntro({ replay = 0 }: { replay?: number }) {
   }, []);
 
   useEffect(() => {
-    if (!def) return;
+    if (!look) return;
+    // The season greets people on the home page only; a section's own shapes
+    // greet them on that section's page.
+    const playsHere = "images" in look || pathname === "/" || override !== undefined;
+    if (!playsHere) return;
+    const seenKey = `rofoof.flurry.${code ?? "home"}`;
     if (!replay) {
       try {
-        if (sessionStorage.getItem(introKey(def.id))) return;
+        if (sessionStorage.getItem(seenKey)) return;
       } catch {
         // Storage blocked (private mode on some browsers): play it, every time.
       }
     }
-    // Synchronously, in this effect: the snow fields schedule themselves for
-    // when the page is idle, which is always after this has run.
+    // Synchronously, in this effect: the drift schedules itself for when the
+    // page is idle, which is always after this has run.
     release();
     releaseRef.current = holdAmbient();
 
+    let gone = false;
     let cancelIdle = () => {};
     const start = () => {
-      cancelIdle = whenIdle(() => {
+      cancelIdle = whenIdle(async () => {
         const tier = readFxTier();
-        if (tier === "off") {
+        const loaded = tier === "off" ? null : await ready(look);
+        if (gone) return;
+        if (tier === "off" || !loaded) {
           release();
           return;
         }
         try {
-          sessionStorage.setItem(introKey(def.id), "1");
+          sessionStorage.setItem(seenKey, "1");
         } catch {}
-        const particles = makeParticles(
-          def.intro,
-          particleCount("intro", tier, window.innerWidth),
-          "intro",
-        );
-        setRun({ key: Date.now(), id: def.id, particles });
+        const particles = makeParticles(shapesOf(loaded, true), particleCount("intro", tier, window.innerWidth), "intro");
+        setRun({ id: Date.now(), key: look.key, particles });
       }, 900);
     };
 
@@ -259,16 +341,17 @@ export function SeasonIntro({ replay = 0 }: { replay?: number }) {
     else document.addEventListener("visibilitychange", onVisible);
 
     return () => {
+      gone = true;
       document.removeEventListener("visibilitychange", onVisible);
       cancelIdle();
-      // Leaving the page (or the season switching off) before the flurry ends
-      // must not leave the snow waiting for it forever.
+      // Leaving the page (or the look being switched off) before the flurry
+      // ends must not leave the drift waiting for it forever.
       release();
     };
-  }, [def, replay, release]);
+  }, [look, replay, override, pathname, code, release]);
 
   // Set the flurry going once it is in the DOM, and take it away when the last
-  // flake has landed.
+  // shape has landed.
   useEffect(() => {
     const field = fieldRef.current;
     if (!field || !run) return;
@@ -283,9 +366,9 @@ export function SeasonIntro({ replay = 0 }: { replay?: number }) {
     };
   }, [run, release]);
 
-  if (!def || !run || run.id !== def.id) return null;
+  if (!look || !run || run.key !== look.key) return null;
   return (
-    <div key={run.key} ref={fieldRef} aria-hidden="true" className="season-intro">
+    <div key={run.id} ref={fieldRef} aria-hidden="true" className="season-intro">
       {run.particles.map((p, i) => (
         <ParticleSpan key={i} p={p} />
       ))}

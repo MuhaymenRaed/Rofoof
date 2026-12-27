@@ -8,7 +8,7 @@ import { CustomPricingEditor } from "@/components/dashboard/custom-pricing-edito
 import { StoreConfigEditor } from "@/components/dashboard/store-config-editor";
 import { CouponsEditor } from "@/components/dashboard/coupons-editor";
 import DashboardLoading from "../loading";
-import type { CustomPricing, CustomType } from "@/lib/products";
+import type { ClassicCustomType, CustomPricing } from "@/lib/products";
 
 async function OffersContent() {
   await requireAdmin();
@@ -21,7 +21,7 @@ async function OffersContent() {
   ]);
 
   const pricing: CustomPricing[] = (pricingRes.data ?? []).map((r) => ({
-    kind: r.kind as CustomType,
+    kind: r.kind as ClassicCustomType,
     unitPrice: r.unit_price,
     waterproofExtra: r.waterproof_extra,
   }));

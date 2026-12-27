@@ -96,6 +96,10 @@ self.addEventListener("fetch", (event) => {
   // Everything that isn't a media object keeps its old behaviour: untouched,
   // straight to the network.
   if (!isMedia(url)) return;
+  // Section music lives on the same host, but a player reads it in ranges, and
+  // a partial (206) response can't be cached: put() throws, and the music with
+  // it. Straight to the network, where the browser's own cache handles it.
+  if (request.destination === "audio" || request.headers.has("range") || url.pathname.endsWith(".mp3")) return;
 
   // Key without the query string. The retry hook appends `?retry=N` to defeat
   // negative caching, and keying on the full URL would make every one of those

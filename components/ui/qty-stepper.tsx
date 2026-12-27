@@ -8,6 +8,7 @@ export function QtyStepper({
   min = 1,
   max,
   size = "md",
+  fluid = false,
 }: {
   value: number;
   onChange: (next: number) => void;
@@ -15,6 +16,8 @@ export function QtyStepper({
   /** units left — the + stops here. Undefined means no ceiling. */
   max?: number;
   size?: "sm" | "md";
+  /** as wide as its container, for tiles narrower than the stepper itself */
+  fluid?: boolean;
 }) {
   const atMax = max != null && value >= max;
   const btn =
@@ -22,7 +25,11 @@ export function QtyStepper({
       ? "h-7 w-7"
       : "h-9 w-9";
   return (
-    <div className="inline-flex items-center rounded-xl border border-line bg-surface-2 p-1">
+    <div
+      className={`items-center rounded-xl border border-line bg-surface-2 ${
+        fluid ? "flex w-full p-0.5" : "inline-flex p-1"
+      }`}
+    >
       <button
         type="button"
         aria-label="−"
@@ -32,7 +39,9 @@ export function QtyStepper({
       >
         <Minus size={size === "sm" ? 14 : 16} />
       </button>
-      <span className="w-8 text-center text-sm font-extrabold tabular-nums text-ink">{value}</span>
+      <span className={`${fluid ? "min-w-0 flex-1" : "w-8"} text-center text-sm font-extrabold tabular-nums text-ink`}>
+        {value}
+      </span>
       <button
         type="button"
         aria-label="+"

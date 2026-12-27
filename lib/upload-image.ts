@@ -2,7 +2,25 @@
 
 import { variantName } from "@/lib/media";
 import { signUploadUrlsAction } from "@/lib/actions/upload";
-import { IMAGE_CACHE_CONTROL, type SizedResult, type WebpResult } from "@/lib/webp";
+import {
+  DISPLAY_MAX_DIMENSION,
+  IMAGE_CACHE_CONTROL,
+  toWebpVariants,
+  type SizedResult,
+  type WebpResult,
+} from "@/lib/webp";
+
+/** One of the admin's own pictures (a sample, a section's banner), stored at
+ *  every size the site shows it in. Its URL, or null when that didn't work. */
+export async function uploadDisplayImage(file: File, folder: string): Promise<string | null> {
+  const res = await uploadImagePair({
+    bucket: "product-images",
+    base: `${folder}/${crypto.randomUUID()}`,
+    image: await toWebpVariants(file, DISPLAY_MAX_DIMENSION),
+    maxDimension: DISPLAY_MAX_DIMENSION,
+  });
+  return res.ok ? res.url : null;
+}
 
 /**
  * Write one image to storage as a width-tagged set.

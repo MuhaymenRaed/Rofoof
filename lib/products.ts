@@ -1,5 +1,6 @@
 import type { DictKey } from "./i18n";
 import type { HomeNote, SeasonId } from "./seasons";
+import type { OrderItemSpec } from "./special";
 
 /** Category codes are dynamic — admins can create new ones in the dashboard. */
 export type Category = string;
@@ -641,11 +642,14 @@ export const WATERPROOF_CUSTOM_KINDS: readonly string[] = ["sticker", "poster"];
 export type Finish = "waterproof" | "regular";
 
 /* --------------------------- Custom requests ---------------------------- */
-export type CustomType = "brooch" | "sticker" | "poster";
+/** Medals only exist as special orders (lib/special.ts); the rest predate them. */
+export type CustomType = "brooch" | "sticker" | "poster" | "medal";
+/** What the classic per-image request takes, and custom_pricing has rows for. */
+export type ClassicCustomType = Exclude<CustomType, "medal">;
 
 /** Per-type unit pricing for custom requests (mirrors custom_pricing table). */
 export interface CustomPricing {
-  kind: CustomType;
+  kind: ClassicCustomType;
   unitPrice: number;
   waterproofExtra: number;
 }
@@ -658,7 +662,7 @@ export interface CustomPricing {
 export interface CustomCartRequest {
   /** client-generated id, only used to key/remove the line */
   id: string;
-  type: CustomType;
+  type: ClassicCustomType;
   images: string[];
   description: string;
   waterproof: boolean;
@@ -718,6 +722,7 @@ export const CUSTOM_TYPE_LABEL: Record<CustomType, { ar: string; en: string }> =
   brooch: { ar: "بروش", en: "Brooch" },
   sticker: { ar: "ستكر", en: "Sticker" },
   poster: { ar: "بوستر", en: "Poster" },
+  medal: { ar: "ميدالية", en: "Medal" },
 };
 
 /* ------------------------------- Orders -------------------------------- */
@@ -762,6 +767,12 @@ export interface OrderItem {
    * which case the admin view falls back to the merged array.
    */
   customImages: string[];
+  /**
+   * What to make for a special order's line: the sheet size and how many
+   * stickers are on it, copies of each design, medal sizes. Absent on every
+   * other line, and on a database without docs/special-orders.sql.
+   */
+  spec?: OrderItemSpec;
   /** which kind of non-catalogue line this is, when it is one */
   customKind?: CustomType | "manual";
   /** exact line total an admin set by hand, overriding unitPrice × qty */
@@ -794,8 +805,9 @@ export interface Order {
 }
 
 /**
- * The picture of what one order line actually is: the buyer's own upload,
- * else the package design they picked, else the product's cover.
+ * The picture of what one order line actually is: the buyer's own upload (the
+ * first one, for a custom request or a sticker sheet), else the package design
+ * they picked, else the product's cover.
  *
  * Shared by the admin board and the customer's order history so both show the
  * same thing. A shopper who chose one design out of a twelve-design package
@@ -806,10 +818,11 @@ export interface Order {
  * retired falls back to the cover rather than to nothing.
  */
 export function orderItemImage(
-  item: Pick<OrderItem, "itemId" | "customImageUrl">,
+  item: Pick<OrderItem, "itemId" | "customImageUrl" | "customImages">,
   product: Pick<Product, "items" | "image"> | undefined,
 ): string | undefined {
-  if (item.customImageUrl) return item.customImageUrl;
+  const upload = item.customImageUrl ?? item.customImages[0];
+  if (upload) return upload;
   if (!product) return undefined;
   const design = item.itemId ? product.items.find((i) => i.id === item.itemId) : undefined;
   return design?.imageUrl || product.image;

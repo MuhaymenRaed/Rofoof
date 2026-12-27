@@ -14,8 +14,8 @@ import { defaultCategoryGroup } from "@/lib/products";
 import { SEASON_FALLBACK, toSeasonId } from "@/lib/seasons";
 import type {
   CategoryInfo,
+  ClassicCustomType,
   CustomPricing,
-  CustomType,
   FandomInfo,
   FeaturedGroup,
   Offer,
@@ -230,7 +230,7 @@ const cachedCustomPricing = unstable_cache(
     const { data, error } = await supabase.from("custom_pricing").select("*");
     if (error) throw error;
     return (data ?? []).map((r) => ({
-      kind: r.kind as CustomType,
+      kind: r.kind as ClassicCustomType,
       unitPrice: r.unit_price,
       waterproofExtra: r.waterproof_extra,
     }));

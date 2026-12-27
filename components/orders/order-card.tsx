@@ -7,7 +7,9 @@ import { useStore } from "@/components/providers/store-provider";
 import { StatusPill } from "@/components/ui/status-pill";
 import { OrderTracker } from "@/components/ui/order-tracker";
 import { Package, Droplet, Sparkles, X } from "@/components/icons";
+import { SheetToggle } from "@/components/special/sheet-toggle";
 import { formatPrice } from "@/lib/format";
+import { specSummary } from "@/lib/special";
 import {
   statusStyle,
   orderItemImage,
@@ -34,8 +36,10 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
   // leaves the site and shows the browser's broken-image glyph when it fails.
   // Deduped because the viewer keys its thumbnail strip by URL.
   const lineImages = order.items.map((item) => orderItemImage(item, getProduct(item.productId)));
+  // The same design on two sticker sheets is one picture here.
+  const artwork = Array.from(new Set(order.customImages));
   const viewerImages = Array.from(
-    new Set([...order.customImages, ...lineImages.filter((u): u is string => !!u)]),
+    new Set([...artwork, ...lineImages.filter((u): u is string => !!u)]),
   );
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   function openViewer(src: string) {
@@ -84,10 +88,10 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
 
         {/* Custom request artwork (shown whenever the order carries any, even
             when it also has regular products) */}
-        {order.customImages.length > 0 && (
+        {artwork.length > 0 && (
           <div className="mt-4">
             <p className="mb-1.5 flex items-center gap-2 text-[11px] font-bold text-ink-3">
-              {t("custom.imagesLabel")} ({order.customImages.length})
+              {t("custom.imagesLabel")} ({artwork.length})
               {order.customWaterproof && (
                 <span className="inline-flex items-center gap-0.5 font-bold text-sky-600">
                   <Droplet size={10} /> {t("badge.waterproof")}
@@ -95,7 +99,7 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
               )}
             </p>
             <div className="no-scrollbar flex gap-2 overflow-x-auto">
-              {order.customImages.map((url) => (
+              {artwork.map((url) => (
                 <button
                   key={url}
                   type="button"
@@ -127,56 +131,59 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
               ? `color-mix(in srgb, ${product.color} 14%, var(--surface))`
               : "var(--surface-2)";
             return (
-              <li key={idx} className="flex items-center justify-between gap-3 text-sm">
-                <span className="flex min-w-0 items-center gap-3 text-ink-2">
-                  {image ? (
-                    <button
-                      type="button"
-                      onClick={() => openViewer(image)}
-                      aria-label={variant ? `${name} — ${variant}` : name}
-                      className="tap relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 transition hover:opacity-80"
-                      style={{
-                        background: tint,
-                        // The same "this opens" edge the custom strip wears,
-                        // in the product's own colour instead of the custom one.
-                        borderColor: product
-                          ? `color-mix(in srgb, ${product.color} 40%, transparent)`
-                          : "var(--line-2)",
-                      }}
-                    >
-                      <RetryImage src={image} alt="" fill sizes="56px" className="object-cover" />
-                    </button>
-                  ) : (
-                    <span
-                      className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-2xl"
-                      style={{ background: tint }}
-                    >
-                      {product?.emoji ? product.emoji : <Package size={18} className="text-ink-3" />}
-                    </span>
-                  )}
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-ink">
-                      {name}
-                      {variant && <span className="text-ink-3"> — {variant}</span>}
-                    </span>
-                    <span className="flex items-center gap-1.5 text-[10px] text-ink-3">
-                      × {item.qty}
-                      {item.freeQty > 0 && (
-                        <span className="font-bold text-emerald-600">
-                          ({item.freeQty} {t("cart.free")})
-                        </span>
-                      )}
-                      {item.waterproof && (
-                        <span className="inline-flex items-center gap-0.5 font-bold text-sky-600">
-                          <Droplet size={9} /> {t("badge.waterproof")}
-                        </span>
-                      )}
+              <li key={idx}>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="flex min-w-0 items-center gap-3 text-ink-2">
+                    {image ? (
+                      <button
+                        type="button"
+                        onClick={() => openViewer(image)}
+                        aria-label={variant ? `${name} — ${variant}` : name}
+                        className="tap relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 transition hover:opacity-80"
+                        style={{
+                          background: tint,
+                          // The same "this opens" edge the custom strip wears,
+                          // in the product's own colour instead of the custom one.
+                          borderColor: product
+                            ? `color-mix(in srgb, ${product.color} 40%, transparent)`
+                            : "var(--line-2)",
+                        }}
+                      >
+                        <RetryImage src={image} alt="" fill sizes="56px" className="object-cover" />
+                      </button>
+                    ) : (
+                      <span
+                        className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-2xl"
+                        style={{ background: tint }}
+                      >
+                        {product?.emoji ? product.emoji : <Package size={18} className="text-ink-3" />}
+                      </span>
+                    )}
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 font-semibold text-ink">
+                        {name}
+                        {variant && <span className="text-ink-3"> — {variant}</span>}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1.5 text-[10px] text-ink-3">
+                        {item.spec ? specSummary(item.spec, t) : `× ${item.qty}`}
+                        {item.freeQty > 0 && (
+                          <span className="font-bold text-emerald-600">
+                            ({item.freeQty} {t("cart.free")})
+                          </span>
+                        )}
+                        {item.waterproof && (
+                          <span className="inline-flex items-center gap-0.5 font-bold text-sky-600">
+                            <Droplet size={9} /> {t("badge.waterproof")}
+                          </span>
+                        )}
+                      </span>
                     </span>
                   </span>
-                </span>
-                <span className="shrink-0 font-bold text-ink-2">
-                  {formatPrice(item.lineTotal, lang)}
-                </span>
+                  <span className="shrink-0 font-bold text-ink-2">
+                    {formatPrice(item.lineTotal, lang)}
+                  </span>
+                </div>
+                {item.spec && <SheetToggle spec={item.spec} />}
               </li>
             );
           })}

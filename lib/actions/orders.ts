@@ -21,6 +21,8 @@ import {
   sendOrderTelegramNotification,
   sendOrderCancelledTelegramNotification,
 } from "@/lib/telegram";
+import { translate } from "@/lib/i18n";
+import { parseSpec, specSummary } from "@/lib/special";
 import type { OrderStatusDb } from "@/lib/supabase/types";
 import type { Order } from "@/lib/products";
 
@@ -65,6 +67,41 @@ async function getOrderMoney(code: string): Promise<{
 }
 
 /**
+ * A special order's lines in words, for the shop's alert. Read back from the
+ * order rather than rebuilt from the request, so it says what was recorded.
+ * Never fatal: an alert without them is still an alert.
+ */
+async function getSpecialLines(code: string): Promise<string[]> {
+  try {
+    const { data } = await createAdminClient()
+      .from("orders")
+      .select("order_items(name_ar_snapshot, custom_spec)")
+      .eq("code", code)
+      .maybeSingle<{ order_items: { name_ar_snapshot: string; custom_spec: unknown }[] }>();
+    return (data?.order_items ?? []).flatMap((i) => {
+      const spec = parseSpec(i.custom_spec);
+      return spec ? [`${i.name_ar_snapshot}: ${specSummary(spec, (k) => translate(k, "ar"))}`] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Pieces on an order about to be cancelled, for the alert. Every line's `qty`
+ * where there are lines (it is already "designs" on a classic custom request
+ * and "sheets" on a sticker one), else the artwork: the oldest custom orders
+ * were stored without lines.
+ */
+function orderedPieces(snap: {
+  custom_images: string[] | null;
+  order_items: { qty: number }[] | null;
+}): number {
+  const qty = (snap.order_items ?? []).reduce((sum, i) => sum + (i.qty ?? 0), 0);
+  return qty || (snap.custom_images?.length ?? 0);
+}
+
+/**
  * The SAME phone rule the checkout form enforces, imported rather than
  * rewritten. It was duplicated here as `IRAQ_PHONE_RE.test(v.replace(/\D/g,""))`,
  * which is not the same test: `\D` strips Arabic-Indic digits (٠-٩) instead of
@@ -103,6 +140,36 @@ const MAX_LINE_QTY = 99;
 const MAX_MANUAL_PRICE = 100_000_000;
 
 /* ------------------------------ Place order ---------------------------- */
+
+/**
+ * A special order (lib/special.ts): the admin's product, the customer's
+ * designs. No price anywhere in it — place_order() prices it from
+ * special_products, and refuses counts or sizes the product doesn't allow.
+ */
+const specialDesignSchema = z.object({
+  url: z.string().url().max(500).transform(toCurrentMediaUrl),
+  copies: z.number().int().min(1).max(100),
+  size: z.enum(["large", "small"]).optional(),
+});
+const specialSchema = z
+  .object({
+    specialId: z.string().uuid(),
+    waterproof: z.boolean().optional().default(false),
+    note: z.string().trim().max(1000).optional().default(""),
+    sheets: z
+      .array(
+        z.object({
+          size: z.enum(["large", "small"]),
+          designs: z.array(specialDesignSchema).min(1).max(30),
+        }),
+      )
+      .max(20)
+      .optional(),
+    designs: z.array(specialDesignSchema).max(100).optional(),
+    /** admin-only; place_order re-checks is_admin() before honouring it */
+    manualTotal: z.number().int().min(0).max(MAX_MANUAL_PRICE).nullish(),
+  })
+  .refine((s) => (s.sheets?.length ?? 0) > 0 || (s.designs?.length ?? 0) > 0, "no_designs");
 
 const placeOrderSchema = z
   .object({
@@ -225,10 +292,15 @@ const placeOrderSchema = z
       .max(20)
       .optional()
       .default([]),
+    specials: z.array(specialSchema).max(20).optional().default([]),
   })
   // A basket must contain at least one product, custom request or manual line.
   .refine(
-    (v) => v.items.length > 0 || v.customs.length > 0 || v.manuals.length > 0,
+    (v) =>
+      v.items.length > 0 ||
+      v.customs.length > 0 ||
+      v.manuals.length > 0 ||
+      v.specials.length > 0,
     {
       message: "no_items",
       path: ["items"],
@@ -336,6 +408,18 @@ export async function placeOrderAction(
       // payload it has always been.
       ...(c.manualTotal != null ? { manual_total: c.manualTotal } : {}),
     })),
+    // Special orders ride in the same array, so place_order's signature — and
+    // every ordinary checkout — stays exactly as it was. Only a database that
+    // has run docs/special-orders.sql can hold a special product, so this
+    // type never reaches a place_order that doesn't know it.
+    ...v.specials.map((s) => ({
+      type: "special" as const,
+      special_id: s.specialId,
+      waterproof: s.waterproof,
+      description: s.note || null,
+      ...(s.sheets?.length ? { sheets: s.sheets } : { designs: s.designs ?? [] }),
+      ...(s.manualTotal != null ? { manual_total: s.manualTotal } : {}),
+    })),
     ...v.manuals.map((m) => ({
       type: "manual" as const,
       title: m.title,
@@ -351,7 +435,9 @@ export async function placeOrderAction(
     })),
   ];
   const wantsManualPrice =
-    v.manuals.length > 0 || v.customs.some((c) => c.manualTotal != null);
+    v.manuals.length > 0 ||
+    v.customs.some((c) => c.manualTotal != null) ||
+    v.specials.some((s) => s.manualTotal != null);
 
   // Who this checkout counts as, for the coupon ledger: the account if there is
   // one, this browser either way, and the number being ordered under — the last
@@ -452,6 +538,18 @@ export async function placeOrderAction(
     if (gone) {
       return { ok: false, error: "unavailable", unavailableId: gone[2] };
     }
+    // The admin retired (or hid) a special product between the cart and the
+    // checkout. Same treatment as a vanished catalogue product: its id goes
+    // back so the cart can drop exactly that line and say why.
+    const goneSpecial = /special_unavailable:?(\S*)/.exec(error.message);
+    if (goneSpecial) {
+      return { ok: false, error: "special_unavailable", unavailableId: goneSpecial[1] };
+    }
+    // A sheet or a size outside what the product allows. The modal prevents
+    // these, so it takes an old cart or a tampered request to get here.
+    if (/special_(sheets|size|sheet_count|copies|designs)/.test(error.message)) {
+      return { ok: false, error: "special_invalid" };
+    }
     // A non-admin session reached the admin-only pricing path. Distinct from a
     // generic failure because the fix is specific: sign in as an admin, or drop
     // the hand-priced line.
@@ -478,7 +576,10 @@ export async function placeOrderAction(
   // discount) PLUS delivery. Read the authoritative breakdown with the admin
   // client (RLS would hide a *guest* order from a plain read) and fall back to
   // the RPC total if that read is unavailable.
-  const money = await getOrderMoney(result.code);
+  const [money, specials] = await Promise.all([
+    getOrderMoney(result.code),
+    v.specials.length > 0 ? getSpecialLines(result.code) : [],
+  ]);
   const grandTotal = money
     ? calculateGrandTotal(
         money.subtotal,
@@ -542,11 +643,18 @@ export async function placeOrderAction(
     deliveryFee: money?.deliveryFee ?? 0,
     quotedDiscount: discountMismatch ? v.quotedDiscount! : undefined,
     quotedCoupon: discountMismatch ? (v.couponCode ?? null) : undefined,
+    specials,
     itemCount:
       v.items.reduce((sum, i) => sum + i.qty, 0) +
       v.customs.reduce((sum, c) => sum + c.images.length, 0) +
       // One piece per manual line — it is a single job, however it is described.
-      v.manuals.length,
+      v.manuals.length +
+      // Sheets for stickers, pieces for the rest.
+      v.specials.reduce(
+        (sum, s) =>
+          sum + (s.sheets?.length || (s.designs ?? []).reduce((n, d) => n + d.copies, 0)),
+        0,
+      ),
   });
 
   // Only on the admin path, and only after the order is safely placed: confirm
@@ -885,7 +993,9 @@ export async function updateOrderStatusAction(
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase
     .from("orders")
-    .update({ status })
+    // Nothing in the database moves updated_at, and the customer's bell says
+    // when their order moved on.
+    .update({ status, updated_at: new Date().toISOString() })
     .eq("code", code);
   if (error) {
     // The status never landed, so the pieces claimed a moment ago must not be
@@ -981,9 +1091,7 @@ export async function cancelOrderAction(
 
   // Alert the store's bot that a customer cancelled (non-fatal — see place_order).
   if (snap) {
-    const itemCount = snap.is_custom
-      ? (snap.custom_images?.length ?? 0)
-      : (snap.order_items ?? []).reduce((sum, i) => sum + (i.qty ?? 0), 0);
+    const itemCount = orderedPieces(snap);
     const deliveryFee = snap.delivery_fee ?? 0;
     const subtotal = snap.subtotal ?? 0;
     const discountTotal = snap.discount_total ?? 0;
@@ -1070,9 +1178,10 @@ export async function cancelGuestOrderAction(input: {
   await releaseCouponRedemption(o?.code ?? parsed.data.code);
 
   if (o) {
-    const itemCount = o.is_custom
-      ? (o.custom_images?.length ?? 0)
-      : Number(o.item_qty ?? 0);
+    const itemCount = orderedPieces({
+      custom_images: o.custom_images,
+      order_items: [{ qty: Number(o.item_qty ?? 0) }],
+    });
     const deliveryFee = o.delivery_fee ?? 0;
     const subtotal = o.subtotal ?? null;
     const discountTotal = o.discount_total ?? null;
@@ -1179,9 +1288,7 @@ export async function cancelOrderAdminAction(code: string): Promise<{
   revalidateCatalog();
 
   if (snap) {
-    const itemCount = snap.is_custom
-      ? (snap.custom_images?.length ?? 0)
-      : (snap.order_items ?? []).reduce((sum, i) => sum + (i.qty ?? 0), 0);
+    const itemCount = orderedPieces(snap);
     const deliveryFee = snap.delivery_fee ?? 0;
     await sendOrderCancelledTelegramNotification({
       code: snap.code,
@@ -1250,7 +1357,7 @@ export async function updateManyOrderStatusesAction(
     }
     const { error } = await supabase
       .from("orders")
-      .update({ status: u.status })
+      .update({ status: u.status, updated_at: new Date().toISOString() })
       .eq("code", u.code);
     if (error) {
       failed.push(u.code);

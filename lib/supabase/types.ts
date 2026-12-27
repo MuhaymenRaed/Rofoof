@@ -510,6 +510,7 @@ export interface Database {
         };
         Update: Partial<Database["public"]["Tables"]["orders"]["Insert"]> & {
           status?: OrderStatusDb;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -539,7 +540,9 @@ export interface Database {
            */
           /** artwork for THIS custom request alone (grouped, not pooled) */
           custom_images?: string[] | null;
-          /** 'brooch' | 'sticker' | 'poster' | 'manual' */
+          /** special orders: sheet size, copies, medal sizes (lib/special.ts parseSpec) */
+          custom_spec?: unknown;
+          /** 'brooch' | 'sticker' | 'poster' | 'medal' | 'manual' */
           custom_kind?: string | null;
           /** exact line total set by an admin, overriding unit_price × qty */
           manual_total?: number | null;
@@ -560,6 +563,107 @@ export interface Database {
           note?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["order_items"]["Insert"]>;
+        Relationships: [];
+      };
+      /** The shop's custom products — docs/special-orders.sql, which may not have run yet. */
+      special_products: {
+        Row: {
+          id: string;
+          kind: string;
+          name_ar: string;
+          name_en: string;
+          description_ar: string;
+          description_en: string;
+          samples: string[] | null;
+          category_codes: string[] | null;
+          price: number;
+          price_small: number | null;
+          waterproof_extra: number | null;
+          is_active: boolean;
+          is_deleted: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          kind: string;
+          name_ar: string;
+          name_en?: string;
+          description_ar?: string;
+          description_en?: string;
+          samples?: string[];
+          category_codes?: string[];
+          price: number;
+          price_small?: number | null;
+          waterproof_extra?: number | null;
+          is_active?: boolean;
+          is_deleted?: boolean;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["special_products"]["Insert"]>;
+        Relationships: [];
+      };
+      /** Each section's look and sound — docs/sections-and-notifications.sql. */
+      section_styles: {
+        Row: {
+          code: string;
+          title_ar: string;
+          title_en: string;
+          tagline_ar: string;
+          tagline_en: string;
+          image_url: string;
+          particles_active: boolean;
+          particle_images: string[] | null;
+          music_active: boolean;
+          music_url: string;
+          music_title: string;
+          music_loop: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          code: string;
+          title_ar?: string;
+          title_en?: string;
+          tagline_ar?: string;
+          tagline_en?: string;
+          image_url?: string;
+          particles_active?: boolean;
+          particle_images?: string[];
+          music_active?: boolean;
+          music_url?: string;
+          music_title?: string;
+          music_loop?: boolean;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["section_styles"]["Insert"]>;
+        Relationships: [];
+      };
+      /** Messages the admin sends to the bell — docs/sections-and-notifications.sql. */
+      notifications: {
+        Row: {
+          id: string;
+          created_at: string;
+          /** null = everyone */
+          user_id: string | null;
+          title_ar: string;
+          title_en: string;
+          body_ar: string;
+          body_en: string;
+          link: string;
+          is_deleted: boolean;
+        };
+        Insert: {
+          user_id?: string | null;
+          title_ar: string;
+          title_en?: string;
+          body_ar?: string;
+          body_en?: string;
+          link?: string;
+          is_deleted?: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["notifications"]["Insert"]>;
         Relationships: [];
       };
       favorites: {

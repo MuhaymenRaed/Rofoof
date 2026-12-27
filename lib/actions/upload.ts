@@ -6,6 +6,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { requireAdmin } from "@/lib/auth/dal";
 import { isR2Prefix, r2Bucket, r2Client, r2PublicUrl, type R2Prefix } from "@/lib/r2";
 import { IMAGE_CACHE_CONTROL, MAX_UPLOAD_BYTES } from "@/lib/media-limits";
+import { MAX_AUDIO_BYTES } from "@/lib/sections";
 
 /**
  * Hand the browser short-lived permission to PUT a handful of objects into R2.
@@ -250,6 +251,41 @@ export async function signUploadUrlsAction(input: {
     return { ok: true, urls, createOnly };
   } catch (error) {
     console.error("[upload] presign failed:", error);
+    return { ok: false, error: "presign_failed" };
+  }
+}
+
+/**
+ * Permission to store one mp3: a section's music (lib/sections.ts).
+ *
+ * Its own action rather than one more type on the list above, because that list
+ * is what any visitor may send. This is admin-only from the first line, and the
+ * caller chooses nothing but the length: the key is made here, under the
+ * catalogue's prefix, and the content type is fixed and signed like every other.
+ */
+export async function signAudioUploadAction(input: {
+  size: number;
+}): Promise<{ ok: true; uploadUrl: string; publicUrl: string } | { ok: false; error: string }> {
+  await requireAdmin();
+  const parsed = z.object({ size: z.number().int().positive().max(MAX_AUDIO_BYTES) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "invalid_input" };
+
+  const key = `product-images/audio/${crypto.randomUUID()}.mp3`;
+  try {
+    const uploadUrl = await getSignedUrl(
+      r2Client(),
+      new PutObjectCommand({
+        Bucket: r2Bucket(),
+        Key: key,
+        ContentType: "audio/mpeg",
+        ContentLength: parsed.data.size,
+        CacheControl: `public, max-age=${IMAGE_CACHE_CONTROL}, immutable`,
+      }),
+      { expiresIn: EXPIRES_SECONDS, signableHeaders: new Set(["content-type"]) },
+    );
+    return { ok: true, uploadUrl, publicUrl: r2PublicUrl(key) };
+  } catch (error) {
+    console.error("[upload] audio presign failed:", error);
     return { ok: false, error: "presign_failed" };
   }
 }

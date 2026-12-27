@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
-import { SeasonIntro, SnowField } from "@/components/season/snow-field";
+import { lookFor, SeasonIntro, SnowField } from "@/components/season/snow-field";
+import { Switch } from "@/components/ui/switch";
 import { Check, Snowflake, Sparkles } from "@/components/icons";
 import { updateSeasonAction } from "@/lib/actions/settings";
 import { SEASONS, seasonDef, type SeasonId } from "@/lib/seasons";
@@ -42,39 +43,6 @@ function useSeasonSwitch() {
   }
 
   return { season: siteSettings.season, setSeason, pending, error };
-}
-
-function Switch({
-  on,
-  onClick,
-  label,
-  disabled,
-}: {
-  on: boolean;
-  onClick: () => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      className={`tap relative h-6 w-11 shrink-0 rounded-full transition ${
-        on ? "bg-emerald-500" : "bg-surface-3"
-      } disabled:opacity-60`}
-    >
-      {/* Slides by transform, not by its inset: composited, no relayout. */}
-      <span
-        className={`absolute start-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${
-          on ? "translate-x-5 rtl:-translate-x-5" : ""
-        }`}
-      />
-    </button>
-  );
 }
 
 /**
@@ -124,6 +92,8 @@ export function SeasonPanel() {
   const { t } = useStore();
   const { season, setSeason, pending, error } = useSeasonSwitch();
   const [replay, setReplay] = useState(0);
+  // The season itself, whatever page or section the preview happens to be on.
+  const look = useMemo(() => lookFor(undefined, season), [season]);
 
   const options: { id: SeasonId; label: string; hint: string }[] = [
     { id: "none", label: t("season.none"), hint: t("season.noneHint") },
@@ -195,7 +165,7 @@ export function SeasonPanel() {
       {season !== "none" && (
         <div className="mt-4">
           <div className="relative isolate h-36 overflow-hidden rounded-2xl border border-line-2 bg-bg">
-            <SnowField role="hero" />
+            <SnowField role="hero" look={look} />
             <div className="absolute inset-x-6 bottom-5 rounded-xl border border-line-2 bg-surface/90 px-4 py-3 text-[11px] font-semibold text-ink-3">
               {t("season.previewCaption")}
             </div>
@@ -208,7 +178,7 @@ export function SeasonPanel() {
             <Snowflake size={14} />
             {t("season.playIntro")}
           </button>
-          {replay > 0 && <SeasonIntro replay={replay} />}
+          {replay > 0 && <SeasonIntro replay={replay} look={look} />}
         </div>
       )}
     </section>

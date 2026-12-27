@@ -1,0 +1,225 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useCatalog } from "@/components/providers/store-provider";
+import { ConfirmButton, ListMore, revealedRow, useCollapsible } from "@/components/dashboard/list-controls";
+import { Pencil } from "@/components/dashboard/dash-icons";
+import { KindMark } from "@/components/special/kind-mark";
+import { RetryImage } from "@/components/ui/retry-image";
+import { Switch } from "@/components/ui/switch";
+import { ChevronDown, Plus, Share, Trash } from "@/components/icons";
+import {
+  deleteSpecialProductAction,
+  orderSpecialProductsAction,
+  setSpecialActiveAction,
+} from "@/lib/actions/special";
+import { formatPrice } from "@/lib/format";
+import { CUSTOM_ORDER_COLOR } from "@/lib/products";
+import { KIND_KEY, type SpecialProduct } from "@/lib/special";
+
+type CSSVars = React.CSSProperties & Record<string, string>;
+
+const SpecialEditorModal = dynamic(
+  () => import("@/components/dashboard/special-editor-modal").then((m) => m.SpecialEditorModal),
+  { ssr: false },
+);
+
+/**
+ * Every special product, in the order customers see them. Changes show at once
+ * and are put back if the save fails, so the list never claims something the
+ * shop isn't doing.
+ */
+export function SpecialManager({ initial, missing }: { initial: SpecialProduct[]; missing: boolean }) {
+  const { t, lang } = useCatalog();
+  const router = useRouter();
+  const [products, setProducts] = useState(initial);
+  const [editing, setEditing] = useState<SpecialProduct | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const sectionRef = useRef<HTMLElement>(null);
+  const list = useCollapsible(products, sectionRef);
+
+  /** Show the change, save it, and undo it if saving didn't work. */
+  function apply(next: SpecialProduct[], save: () => Promise<{ ok: boolean }>) {
+    const before = products;
+    setFailed(false);
+    setProducts(next);
+    startTransition(async () => {
+      const res = await save();
+      if (!res.ok) {
+        setProducts(before);
+        setFailed(true);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function move(index: number, by: -1 | 1) {
+    const to = index + by;
+    if (to < 0 || to >= products.length) return;
+    const next = [...products];
+    [next[index], next[to]] = [next[to], next[index]];
+    apply(next, () => orderSpecialProductsAction(next.map((p) => p.id)));
+  }
+
+  return (
+    <section
+      ref={sectionRef}
+      style={{ "--c": CUSTOM_ORDER_COLOR } as CSSVars}
+      className="scroll-mt-24 rounded-2xl border border-line-2 bg-surface card-shadow"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-2 p-5">
+        <div className="min-w-0 max-w-xl">
+          <h2 className="text-sm font-extrabold text-ink">{t("dash.special")}</h2>
+          <p className="mt-1 text-[11px] leading-relaxed text-ink-3">{t("dash.special.hint")}</p>
+        </div>
+        <div className="flex gap-2">
+          <Link
+            href="/special"
+            className="tap inline-flex items-center gap-1.5 rounded-xl border border-line px-3.5 py-2.5 text-xs font-bold text-ink-2 transition hover:border-[var(--c)] hover:text-[var(--c)]"
+          >
+            <Share size={14} />
+            {t("dash.sections.open")}
+          </Link>
+          <button
+            type="button"
+            onClick={() => setEditing(null)}
+            disabled={missing}
+            className="tap cta inline-flex items-center gap-1.5 rounded-xl bg-[var(--c)] px-4 py-2.5 text-xs font-bold text-white transition disabled:opacity-50"
+          >
+            <Plus size={14} />
+            {t("dash.special.new")}
+          </button>
+        </div>
+      </div>
+
+      {missing && (
+        <p role="alert" className="border-b border-line-2 bg-amber-500/10 px-5 py-3 text-xs font-bold leading-relaxed text-amber-700 dark:text-amber-400">
+          {t("dash.special.missing")}
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="border-b border-line-2 bg-red-500/10 px-5 py-3 text-xs font-bold text-red-500">
+          {t("dash.saveFailed")}
+        </p>
+      )}
+
+      {products.length === 0 ? (
+        <div className="px-5 py-12 text-center">
+          <p className="text-sm font-bold text-ink">{t("dash.special.empty")}</p>
+          <p className="mx-auto mt-1.5 max-w-md text-[12px] leading-relaxed text-ink-3">{t("dash.special.legacyNote")}</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-line-2">
+          {list.visible.map((p, i) => {
+            const row = revealedRow(list, i);
+            const name = lang === "ar" ? p.nameAr : p.nameEn || p.nameAr;
+            return (
+              <li key={p.id} className={`p-4 sm:px-5 ${row.className ?? ""}`} style={row.style}>
+                <div className={`flex items-center gap-3.5 transition-opacity ${p.active ? "" : "opacity-55"}`}>
+                  {p.samples[0] ? (
+                    <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-surface-2">
+                      <RetryImage src={p.samples[0]} alt="" fill sizes="56px" className="object-cover" />
+                    </span>
+                  ) : (
+                    <span className="grid h-14 w-14 shrink-0 place-items-center">
+                      <KindMark kind={p.kind} />
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-bold text-ink">{name}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-ink-3">
+                      <span className="rounded-full bg-[color-mix(in_srgb,var(--c)_12%,transparent)] px-2 py-0.5 text-[10px] font-bold text-[var(--c)]">
+                        {t(KIND_KEY[p.kind])}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatPrice(p.price, lang)}
+                        {p.priceSmall !== null && ` / ${formatPrice(p.priceSmall, lang)}`}
+                      </span>
+                      {p.samples.length > 0 && <span>{t("dash.special.count").replace("{n}", String(p.samples.length))}</span>}
+                    </p>
+                  </div>
+                  <Switch
+                    on={p.active}
+                    disabled={pending}
+                    label={`${t("dash.special.active")}: ${name}`}
+                    onClick={() =>
+                      apply(
+                        products.map((x) => (x.id === p.id ? { ...x, active: !p.active } : x)),
+                        () => setSpecialActiveAction(p.id, !p.active),
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(p)}
+                    className="tap inline-flex items-center gap-1.5 rounded-xl border border-line px-3.5 py-2 text-xs font-bold text-ink-2 transition hover:border-[var(--c)] hover:text-[var(--c)]"
+                  >
+                    <Pencil size={14} />
+                    {t("dash.edit")}
+                  </button>
+                  <ConfirmButton
+                    icon={<Trash size={14} />}
+                    label={t("dash.special.delete")}
+                    confirmLabel={t("dash.special.deleteConfirm")}
+                    disabled={pending}
+                    onConfirm={() =>
+                      apply(
+                        products.filter((x) => x.id !== p.id),
+                        () => deleteSpecialProductAction(p.id),
+                      )
+                    }
+                  />
+                  {products.length > 1 && (
+                    <span className="ms-auto flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => move(i, -1)}
+                        disabled={pending || i === 0}
+                        aria-label={`${t("dash.special.up")}: ${name}`}
+                        className="tap grid h-9 w-9 place-items-center rounded-xl border border-line text-ink-2 transition hover:border-[var(--c)] hover:text-[var(--c)] disabled:opacity-35"
+                      >
+                        <ChevronDown size={16} className="rotate-180" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => move(i, 1)}
+                        disabled={pending || i === products.length - 1}
+                        aria-label={`${t("dash.special.down")}: ${name}`}
+                        className="tap grid h-9 w-9 place-items-center rounded-xl border border-line text-ink-2 transition hover:border-[var(--c)] hover:text-[var(--c)] disabled:opacity-35"
+                      >
+                        <ChevronDown size={16} />
+                      </button>
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <ListMore c={list} showAll={t("list.showAll")} collapseLabel={t("list.collapse")} />
+
+      {editing !== undefined && (
+        <SpecialEditorModal
+          product={editing}
+          onClose={() => setEditing(undefined)}
+          onSaved={(saved) => {
+            setEditing(undefined);
+            setProducts((prev) =>
+              prev.some((p) => p.id === saved.id) ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev],
+            );
+            router.refresh();
+          }}
+        />
+      )}
+    </section>
+  );
+}

@@ -1,32 +1,33 @@
 "use client";
 
-import { useStore } from "@/components/providers/store-provider";
+import Link from "next/link";
+import { useCatalog } from "@/components/providers/store-provider";
 import { Sparkles, Plus } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
-import { CUSTOM_ORDER_COLOR, CUSTOM_TYPE_LABEL } from "@/lib/products";
+import { CUSTOM_ORDER_COLOR } from "@/lib/products";
+import { KIND_KEY, lowestSpecialPrice, SPECIAL_KINDS } from "@/lib/special";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
 
 /**
- * The first card of the store grid — invites the buyer to send a custom
- * design request (brooch/sticker/poster). Mirrors ProductCard's shape so the
- * grid stays uniform, but wears the distinct custom-order color.
+ * The first card of the store grid — the way into /special, where a customer
+ * orders something made from their own pictures. Mirrors ProductCard's shape so
+ * the grid stays uniform, but wears the distinct custom-order colour.
  */
 export function CustomOrderCard() {
-  const { t, lang, openCustom, customPricing } = useStore();
+  const { t, lang, specialProducts } = useCatalog();
   const style: CSSVars = { "--c": CUSTOM_ORDER_COLOR };
-  const lowest =
-    customPricing.length > 0 ? Math.min(...customPricing.map((p) => p.unitPrice)) : 0;
+  const lowest = specialProducts.length > 0 ? Math.min(...specialProducts.map(lowestSpecialPrice)) : 0;
+  const kinds = SPECIAL_KINDS.filter((k) => specialProducts.some((p) => p.kind === k));
 
   return (
-    <button
-      type="button"
+    <Link
+      href="/special"
       // Anchor for the guided tour's custom-order step (see lib/tour/steps.ts).
-      // It sits on the button itself rather than a wrapper: the tour measures
+      // It sits on the link itself rather than a wrapper: the tour measures
       // this element to draw its spotlight, and a `display: contents` wrapper
       // has no box to measure.
       id="tour-custom-order"
-      onClick={openCustom}
       style={style}
       // Same lift as a ProductCard, from the one motion definition, so the two
       // kinds of tile in a catalogue row behave identically under the pointer.
@@ -42,19 +43,19 @@ export function CustomOrderCard() {
       {/* Visual area — same aspect as product images */}
       <span className="relative grid aspect-square w-full place-items-center">
         <span
-          className="grid h-16 w-16 place-items-center rounded-2xl text-white shadow-lg transition group-hover:scale-110"
+          className="-mt-6 grid h-16 w-16 place-items-center rounded-2xl text-white shadow-lg transition group-hover:scale-110"
           style={{ background: "var(--c)" }}
         >
           <Sparkles size={30} />
         </span>
-        <span className="absolute bottom-3 flex gap-1.5">
-          {(Object.keys(CUSTOM_TYPE_LABEL) as (keyof typeof CUSTOM_TYPE_LABEL)[]).map((k) => (
+        <span className="absolute inset-x-2 bottom-2.5 flex flex-wrap justify-center gap-1">
+          {kinds.map((k) => (
             <span
               key={k}
-              className="rounded-full border bg-surface px-2.5 py-0.5 text-[10px] font-bold text-ink-2 shadow-sm"
+              className="rounded-full border bg-surface px-2 py-0.5 text-[10px] font-bold text-ink-2 shadow-sm"
               style={{ borderColor: "color-mix(in srgb, var(--c) 30%, transparent)" }}
             >
-              {lang === "ar" ? CUSTOM_TYPE_LABEL[k].ar : CUSTOM_TYPE_LABEL[k].en}
+              {t(KIND_KEY[k])}
             </span>
           ))}
         </span>
@@ -83,6 +84,6 @@ export function CustomOrderCard() {
           </span>
         </span>
       </span>
-    </button>
+    </Link>
   );
 }

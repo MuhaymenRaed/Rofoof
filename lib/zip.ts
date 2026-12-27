@@ -125,6 +125,13 @@ export interface ImageGroup {
    */
   folder: string;
   urls: string[];
+  /**
+   * Added to each file's name, in step with `urls` and ASCII for the same
+   * reason: `02-x6.webp` is the second design, six copies of it. A set with
+   * marks is a job of its own (one sticker sheet), so it is always written
+   * whole, even when another sheet uses the same design.
+   */
+  marks?: string[];
 }
 
 /**
@@ -143,22 +150,30 @@ export async function downloadImageGroupsAsZip(
   const entries: ZipEntry[] = [];
   // De-duplicated ACROSS groups: the same design can legitimately appear in two
   // sets (a buyer's upload that is also the product's cover), and a ZIP with two
-  // identical files is just a bigger download over a worse connection.
+  // identical files is just a bigger download over a worse connection. Sets with
+  // marks are the exception (see ImageGroup), so what was fetched is kept: a
+  // design on three sheets is written three times but downloaded once.
   const seen = new Set<string>();
+  const fetched = new Map<string, Uint8Array<ArrayBuffer>>();
 
   for (const group of groups) {
     let indexInGroup = 0;
-    for (const url of group.urls) {
-      if (seen.has(url)) continue;
+    for (const [i, url] of group.urls.entries()) {
+      if (!group.marks && seen.has(url)) continue;
       seen.add(url);
       try {
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        const data = new Uint8Array(await res.arrayBuffer());
+        let data = fetched.get(url);
+        if (!data) {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          data = new Uint8Array(await res.arrayBuffer());
+          fetched.set(url, data);
+        }
         indexInGroup += 1;
         const n = String(indexInGroup).padStart(2, "0");
         const prefix = group.folder ? `${group.folder}/` : "";
-        entries.push({ name: `${prefix}${n}.${extFromUrl(url)}`, data });
+        const mark = group.marks?.[i] ? `-${group.marks[i]}` : "";
+        entries.push({ name: `${prefix}${n}${mark}.${extFromUrl(url)}`, data });
       } catch {
         /* skip an image that failed to download */
       }

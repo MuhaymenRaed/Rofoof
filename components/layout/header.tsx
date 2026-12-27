@@ -8,12 +8,14 @@ import { useStore } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { AccountMenu } from "@/components/layout/account-menu";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { Search, Heart, Menu, X, Globe, Grid } from "@/components/icons";
 import type { DictKey } from "@/lib/i18n";
 
 const NAV: { href: string; key: DictKey }[] = [
   { href: "/", key: "nav.home" },
   { href: "/store", key: "nav.store" },
+  { href: "/special", key: "special.page.title" },
   { href: "/orders", key: "nav.orders" },
   { href: "/favorites", key: "nav.favorites" },
 ];
@@ -24,11 +26,15 @@ export function Header() {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  // A section's page is part of the store.
+  const isActive = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : pathname.startsWith(href) || (href === "/store" && pathname.startsWith("/section/"));
 
   return (
     <header className="sticky top-0 z-30 border-b border-line-2 bg-surface/85 backdrop-blur-xl">
-      <div className="mx-auto flex h-15 max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex h-15 max-w-6xl items-center gap-2 px-4 py-3 min-[360px]:gap-3 sm:px-6">
         {/* Logo — mascot mark + wordmark that follows the selected language */}
         <Link href="/" className="tap flex shrink-0 items-center gap-2">
           <Image
@@ -79,18 +85,22 @@ export function Header() {
 
         {/* Right cluster */}
         <div className="ms-auto flex items-center gap-1 md:ms-0">
-          {/* Language — always visible; on phones the tab bar frees the space */}
+          {/* Language — always visible; on phones the tab bar frees the space.
+              The globe goes on the narrowest ones: with the bell there, it was
+              what pushed the whole page 6px wider than the screen. */}
           <button
             type="button"
             onClick={toggleLang}
-            className="tap flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1.5 text-[11px] font-bold text-ink-2 transition hover:border-brand hover:bg-brand-soft hover:text-brand"
+            className="tap flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1.5 text-[11px] font-bold text-ink-2 transition hover:border-brand hover:bg-brand-soft hover:text-brand min-[360px]:px-3"
           >
-            <Globe size={13} />
+            <Globe size={13} className="hidden min-[360px]:block" />
             {t("toggle.lang")}
           </button>
 
           {/* Theme */}
           <ThemeToggle />
+
+          <NotificationBell />
 
           {/* Desktop-only cluster — on phones these live in the bottom tab bar */}
           <Link

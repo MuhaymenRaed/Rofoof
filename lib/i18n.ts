@@ -7,11 +7,6 @@ export const dict = {
   "nav.store": { ar: "المتجر", en: "Store" },
   "nav.orders": { ar: "طلباتي", en: "My Orders" },
   "nav.favorites": { ar: "المفضلة", en: "Favorites" },
-  /* The phone tab bar's middle slot. One short word on purpose — at 320px a
-     tab is 64px wide, and "طلب مخصص" / "Custom request" wraps onto a second
-     line and collides with the slots either side. The full phrase still names
-     the button to a screen reader (custom.title) and heads the modal. */
-  "nav.custom": { ar: "مخصص", en: "Custom" },
   "brand.name": { ar: "رفوف", en: "rofoof" },
 
   // Toggles / aria
@@ -1255,31 +1250,13 @@ export const dict = {
 
   // Custom design requests
   "custom.title": { ar: "اطلب تصميمك الخاص", en: "Order your custom design" },
-  "custom.subtitle": {
-    ar: "ارفع صورك ونحوّلها لبروشات أو ستكرات أو بوسترات",
-    en: "Upload your images and we turn them into brooches, stickers or posters",
-  },
   "custom.cardHint": { ar: "صمّمها على كيفك", en: "Make it yours" },
-  "custom.chooseType": {
-    ar: "شنو تريد نسوّيلك؟",
-    en: "What should we make for you?",
-  },
   "custom.type.brooch": { ar: "بروش", en: "Brooch" },
   "custom.type.sticker": { ar: "ستكر", en: "Sticker" },
   "custom.type.poster": { ar: "بوستر", en: "Poster" },
-  "custom.images": { ar: "صورك", en: "Your images" },
-  "custom.imagesHint": {
-    ar: "حتى 100 صورة، 20MB لكل صورة — كل صورة = قطعة",
-    en: "Up to 100 images, 20MB each — every image = one piece",
-  },
-  "custom.minStickers": { ar: "(الحد الأدنى 10)", en: "(minimum 10)" },
   "cart.stickerMin": {
     ar: "طلب الستكرات المخصص في سلتك أقل من 10 ستكرات — احذفه وأعد إضافته بـ10 على الأقل.",
     en: "A custom sticker request in your cart is under 10 designs — remove it and re-add with at least 10.",
-  },
-  "custom.needMore": {
-    ar: "أضف {n} ستكر آخر على الأقل — الحد الأدنى للطلب 10 ستكرات.",
-    en: "Add at least {n} more — sticker orders start at 10 designs.",
   },
   "custom.oneStickerPerImage": {
     ar: "كل صورة = ستكر واحد فقط. لا تضع أكثر من ستكر داخل نفس الصورة — ارفع كل تصميم بصورة منفصلة.",
@@ -1304,20 +1281,10 @@ export const dict = {
     ar: "تعذّر رفع صورك، تأكد من الاتصال وحاول مجدداً",
     en: "Couldn't upload your images — check your connection and try again",
   },
-  "custom.description": {
-    ar: "وصف طلبك (اختياري)",
-    en: "Describe your request (optional)",
-  },
-  "custom.descPlaceholder": {
-    ar: "مقاسات، ألوان، ملاحظات خاصة…",
-    en: "Sizes, colors, special notes…",
-  },
   "custom.perPiece": { ar: "سعر القطعة", en: "Per piece" },
-  "custom.piecesCount": { ar: "عدد القطع", en: "Pieces" },
   // Compact count beside a custom request in the cart. "× 6" read as "six
   // copies of it"; it is six separate designs, each made once.
   "custom.designsCount": { ar: "تصميم", en: "designs" },
-  "custom.estimated": { ar: "السعر التقديري", en: "Estimated price" },
   "custom.addToCart": { ar: "أضف إلى السلة", en: "Add to cart" },
   "custom.sending": {
     ar: "جارٍ رفع الصور…",
@@ -1338,8 +1305,8 @@ export const dict = {
     en: "Set the price manually",
   },
   "custom.manualPriceHint": {
-    ar: "سعر ثابت للطلب كامل، يستبدل حساب سعر القطعة × عدد الصور.",
-    en: "A fixed price for the whole request, replacing per-piece × image count.",
+    ar: "سعر ثابت للطلب كامل، يستبدل السعر المحسوب تلقائياً.",
+    en: "A fixed price for the whole request, replacing the automatic one.",
   },
   "custom.manualPriceLabel": {
     ar: "سعر الطلب كامل",
@@ -1347,7 +1314,6 @@ export const dict = {
   },
   "custom.manualPriceAdmin": { ar: "للإدارة فقط", en: "Admin only" },
   "custom.manualPriceApplied": { ar: "سعر محدد يدويًا", en: "Manually priced" },
-  "custom.autoPrice": { ar: "السعر التلقائي", en: "Automatic price" },
 
   /* Admin-only manual order — a job that isn't in the catalogue at all. */
   "manual.title": { ar: "طلب يدوي", en: "Manual order" },
@@ -1665,8 +1631,8 @@ export const dict = {
   },
   "tour.custom.title": { ar: "اطلب تصميمك الخاص", en: "Order your own design" },
   "tour.custom.body": {
-    ar: "ارفع صورك وحوّلها إلى ستكرات أو بروشات أو بوسترات — تختار العدد والسعر يظهر لك قبل الإضافة للسلة.",
-    en: "Upload your own images and turn them into stickers, brooches or posters — pick the quantity and see the price before it reaches your cart.",
+    ar: "ستكرات وبروشات وميداليات وبوسترات من صورك أنت — ترى معاينتها وسعرها قبل الإضافة للسلة.",
+    en: "Stickers, brooches, medals and posters from your own pictures — you see the preview and the price before anything reaches your cart.",
   },
   "tour.cart.title": { ar: "سلتك وإتمام الطلب", en: "Your cart and checkout" },
   "tour.cart.body": {
@@ -1793,6 +1759,287 @@ export const dict = {
   "list.showAll": { ar: "عرض الكل", en: "Show all" },
   "list.collapse": { ar: "طيّ القائمة", en: "Collapse" },
   "list.undo": { ar: "تراجع", en: "Undo" },
+
+  // Special orders (/special, lib/special.ts)
+  /* The phone tab bar's middle slot, 59px wide on the smallest screens: a name
+     longer than this gets cut off. The full one is special.page.title. */
+  "nav.special": { ar: "طلب خاص", en: "Special" },
+  "special.page.title": { ar: "الطلب الخاص", en: "Special orders" },
+  "special.page.tagline": {
+    ar: "صمّم قطعتك بنفسك: ستكرات وبروشات وميداليات وبوسترات بصورك أنت.",
+    en: "Design it yourself: stickers, brooches, medals and posters from your own pictures.",
+  },
+  "special.kind.sticker": { ar: "ستكرات", en: "Stickers" },
+  "special.kind.brooch": { ar: "بروشات", en: "Brooches" },
+  "special.kind.medal": { ar: "ميداليات", en: "Medals" },
+  "special.kind.poster": { ar: "بوسترات", en: "Posters" },
+  "special.title.sticker": { ar: "اطلب ستكراتك الخاصة", en: "Order your custom stickers" },
+  "special.title.brooch": { ar: "اطلب بروشاتك الخاصة", en: "Order your custom brooches" },
+  "special.title.medal": { ar: "اطلب ميدالياتك الخاصة", en: "Order your custom medals" },
+  "special.title.poster": { ar: "اطلب بوستراتك الخاصة", en: "Order your custom posters" },
+  "special.sheet.large": { ar: "ورقة كبيرة", en: "Large sheet" },
+  "special.sheet.small": { ar: "ورقة صغيرة", en: "Small sheet" },
+  "special.medal.large": { ar: "كبيرة", en: "Large" },
+  "special.medal.small": { ar: "صغيرة", en: "Small" },
+  "special.unit.stickers": { ar: "ستكر", en: "stickers" },
+  "special.unit.pieces": { ar: "قطعة", en: "pieces" },
+  "special.filter.kind": { ar: "نوع المنتج", en: "Product type" },
+  "special.filter.kindHint": { ar: "ماذا تريد أن تصمّم؟", en: "What do you want to design?" },
+  "special.filter.theme": { ar: "الموضوع", en: "Theme" },
+  "special.filter.themeHint": { ar: "نماذج قريبة من ذوقك", en: "Samples close to your taste" },
+  "special.perPiece": { ar: "للقطعة", en: "each" },
+  "special.perSheet": { ar: "للورقة", en: "per sheet" },
+  "special.perImage": { ar: "لكل صورة", en: "per picture" },
+  "special.orderNow": { ar: "اطلب الآن", en: "Order now" },
+  "special.step1": { ar: "اختر النوع والحجم", en: "Pick a type and size" },
+  "special.step2": { ar: "أرسل صورك وشوف المعاينة", en: "Send your pictures, see the preview" },
+  "special.step3": { ar: "نصنعها ونوصلها لبابك", en: "We make it and deliver it" },
+  "special.empty": { ar: "لا توجد منتجات خاصة بهذه الفلاتر.", en: "No special products match these filters." },
+  "special.about": { ar: "عن المنتج", en: "About this product" },
+  "special.samples": { ar: "نماذج من شغلنا", en: "Samples of our work" },
+  "special.hint.sticker": {
+    ar: "كل صورة ستكر واحد. أضف صورك، ثم حدّد كم نسخة تريد من كل ستكر.",
+    en: "Each picture is one sticker. Add your pictures, then set how many of each you want.",
+  },
+  "special.hint.brooch": { ar: "كل صورة بروش واحد، والسعر لكل قطعة.", en: "Each picture is one brooch, priced per piece." },
+  "special.hint.medal": {
+    ar: "كل صورة ميدالية واحدة. اختر حجم كل ميدالية، والسعر نفسه للحجمين.",
+    en: "Each picture is one medal. Choose each one's size — both cost the same.",
+  },
+  "special.hint.poster": { ar: "كل صورة بوستر واحد، والسعر لكل صورة.", en: "Each picture is one poster, priced per picture." },
+  "special.size": { ar: "الحجم", en: "Size" },
+  "special.sheetPriceNote": {
+    ar: "السعر ثابت للورقة مهما كان عدد الستكرات عليها.",
+    en: "One price per sheet, however many stickers you put on it.",
+  },
+  "special.holds": { ar: "تتسع لـ {n} ستكر · أقل طلب {m}", en: "Holds {n} stickers · minimum {m}" },
+  "special.sheet": { ar: "ورقة", en: "Sheet" },
+  "special.addSheet": { ar: "ورقة جديدة", en: "New sheet" },
+  "special.removeSheet": { ar: "حذف الورقة", en: "Remove sheet" },
+  "special.duplicate": { ar: "كرّر الورقة", en: "Duplicate sheet" },
+  "special.leave": {
+    ar: "اضغط إغلاق مرة أخرى للخروج — صورك لم تُضف إلى السلة بعد.",
+    en: "Press close again to leave — your pictures aren't in the cart yet.",
+  },
+  "special.sort.recommended": { ar: "المقترحة", en: "Recommended" },
+  "special.maxPrice": { ar: "السعر حتى", en: "Price up to" },
+  "special.fill": { ar: "املأ الورقة", en: "Fill the sheet" },
+  "special.count": { ar: "{n} من {cap}", en: "{n} of {cap}" },
+  "special.under": { ar: "أضف {n} على الأقل لتكتمل هذه الورقة.", en: "Add at least {n} more to complete this sheet." },
+  "special.over": { ar: "الورقة تتسع لـ {cap} فقط — قلّل {n}.", en: "This sheet only holds {cap} — remove {n}." },
+  "special.previewSheet": { ar: "هكذا ستصلك الورقة", en: "How your sheet will arrive" },
+  "special.previewPieces": { ar: "هكذا ستصلك", en: "How they'll arrive" },
+  "special.previewNote": {
+    ar: "معاينة تقريبية؛ المقاسات والألوان النهائية تُضبط عند الطباعة.",
+    en: "An approximate preview; final sizes and colours are set in print.",
+  },
+  "special.viewSheet": { ar: "شوف الورقة", en: "See the sheet" },
+  "special.hideSheet": { ar: "إخفاء الورقة", en: "Hide the sheet" },
+  "special.sheetHeader": { ar: "ستكرات حسب الطلب", en: "Stickers on demand" },
+  "special.copies": { ar: "عدد النسخ", en: "Copies" },
+  "special.sizeAll": { ar: "حجم الجميع", en: "Size for all" },
+  "special.note": { ar: "ملاحظات للطلب (اختياري)", en: "Notes for your order (optional)" },
+  "special.notePlaceholder": {
+    ar: "مثلاً: حواف بيضاء للستكرات، أو نص تريد إضافته…",
+    en: "e.g. white borders on the stickers, or text to add…",
+  },
+  "special.total": { ar: "المجموع", en: "Total" },
+  "special.sheetsCount": { ar: "{n} ورقة", en: "{n} sheets" },
+  "special.converting": { ar: "نجهّز صورك…", en: "Getting your pictures ready…" },
+  "special.maxDesigns": { ar: "الحد الأعلى {n} تصميماً في الطلب الواحد.", en: "Up to {n} designs in one request." },
+  "special.minLegacy": { ar: "أقل طلب للستكرات {n} تصاميم.", en: "Stickers need at least {n} designs." },
+  "special.badge": { ar: "طلب خاص", en: "Special order" },
+  "special.checkoutError": {
+    ar: "لم نتمكن من تأكيد أحد الطلبات الخاصة. افتحه وتأكد من عدد الستكرات أو الأحجام، ثم حاول مرة أخرى.",
+    en: "We couldn't confirm one of your special orders. Check its sticker counts or sizes, then try again.",
+  },
+
+  // Sections (lib/sections.ts, /section/<code>)
+  "section.strip": { ar: "أقسامنا", en: "Our sections" },
+  "section.count": { ar: "{n} منتج", en: "{n} products" },
+  "section.empty": { ar: "منتجات هذا القسم في الطريق.", en: "Products for this section are on the way." },
+  "section.browseStore": { ar: "تصفّح المتجر كاملاً", en: "Browse the whole store" },
+  "sound.play": { ar: "شغّل الموسيقى", en: "Play music" },
+  "sound.mute": { ar: "أوقف الموسيقى", en: "Turn music off" },
+
+  // Welcome back
+  "welcome.title": { ar: "اشتقنا لك!", en: "We missed you!" },
+  "welcome.body": {
+    ar: "هذا أحدث ما وصل إلى رفوفنا وأنت غايب.",
+    en: "Here's what reached our shelves while you were away.",
+  },
+  "welcome.cta": { ar: "شوف كل الجديد ({n})", en: "See everything new ({n})" },
+  "welcome.later": { ar: "لاحقاً", en: "Later" },
+
+  // Notifications bell
+  "notif.title": { ar: "الإشعارات", en: "Notifications" },
+  "notif.titleNew": { ar: "الإشعارات، الجديد منها: {n}", en: "Notifications, {n} new" },
+  "notif.isNew": { ar: "جديد", en: "New" },
+  "notif.failed": { ar: "لم نتمكن من تحميل الإشعارات.", en: "Notifications didn't load." },
+  "notif.retry": { ar: "حاول مرة أخرى", en: "Try again" },
+  "notif.empty": { ar: "لا توجد إشعارات بعد", en: "Nothing here yet" },
+  "notif.emptyHint": {
+    ar: "حالة طلباتك والمنتجات الجديدة ورسائل المتجر تظهر هنا.",
+    en: "Your order updates, new products and messages from the shop appear here.",
+  },
+  "notif.order": { ar: "طلبك {code}", en: "Order {code}" },
+  "notif.new": { ar: "منتجات جديدة ({n})", en: "New products ({n})" },
+  "notif.newBody": { ar: "وصلت منذ آخر زيارة لك.", en: "Arrived since your last visit." },
+  "notif.signIn": { ar: "سجّل الدخول لتصلك تحديثات طلباتك على كل أجهزتك.", en: "Sign in to get your order updates on every device." },
+  "notif.now": { ar: "الآن", en: "now" },
+  "notif.minutes": { ar: "قبل {n} د", en: "{n}m ago" },
+  "notif.hours": { ar: "قبل {n} س", en: "{n}h ago" },
+  "notif.days": { ar: "قبل {n} يوم", en: "{n}d ago" },
+
+  // Dashboard: shared by the editors below
+  "dash.unsaved": { ar: "اضغط إغلاق مرة أخرى للخروج بدون حفظ.", en: "Press close again to leave without saving." },
+  "dash.media.add": { ar: "أضف صورة", en: "Add photo" },
+  "dash.media.cover": { ar: "الغلاف", en: "Cover" },
+  "dash.media.makeCover": { ar: "اجعلها الغلاف", en: "Make it the cover" },
+  "dash.media.failed": {
+    ar: "لم تُرفع الصورة. تأكد من الاتصال وحاول مرة أخرى.",
+    en: "The photo didn't upload. Check your connection and try again.",
+  },
+  "dash.saveFailed": { ar: "لم يُحفظ. حاول مرة أخرى.", en: "Not saved. Try again." },
+  "dash.edit": { ar: "تعديل", en: "Edit" },
+
+  // Dashboard: special orders
+  "dash.special": { ar: "الطلبات الخاصة", en: "Special orders" },
+  "dash.special.hint": {
+    ar: "كل منتج هنا بطاقة في صفحة «الطلب الخاص». النوع يحدد نافذة الطلب التي تفتح للزبون.",
+    en: "Each product here is a card on the Special orders page. Its type decides which order window opens.",
+  },
+  "dash.special.new": { ar: "منتج خاص جديد", en: "New special product" },
+  "dash.special.edit": { ar: "تعديل المنتج الخاص", en: "Edit special product" },
+  "dash.special.legacyNote": {
+    ar: "لا يوجد منتج خاص بعد، لذلك تعرض الصفحة طلبات التصميم المعتادة بأسعارها الحالية. أول منتج فعّال تنشئه يحل محلها.",
+    en: "No special product yet, so the page shows the classic custom requests at their current prices. The first active product you create replaces them.",
+  },
+  "dash.special.kind": { ar: "النوع", en: "Type" },
+  "dash.special.kindLocked": { ar: "لا يمكن تغيير النوع بعد الإنشاء؛ أنشئ منتجاً جديداً.", en: "The type can't change after creation; make a new product." },
+  "dash.special.nameAr": { ar: "الاسم (عربي)", en: "Name (Arabic)" },
+  "dash.special.nameEn": { ar: "الاسم (إنجليزي، اختياري)", en: "Name (English, optional)" },
+  "dash.special.descAr": { ar: "الوصف (عربي)", en: "Description (Arabic)" },
+  "dash.special.descEn": { ar: "الوصف (إنجليزي، اختياري)", en: "Description (English, optional)" },
+  "dash.special.samples": { ar: "صور النماذج", en: "Sample photos" },
+  "dash.special.samplesHint": { ar: "أول صورة هي غلاف البطاقة. يراها الزبون قبل أن يرسل صوره.", en: "The first photo is the card's cover. Customers see these before sending their own." },
+  "dash.special.priceLarge": { ar: "سعر الورقة الكبيرة (٣٠ ستكر)", en: "Large sheet price (30 stickers)" },
+  "dash.special.priceSmall": { ar: "سعر الورقة الصغيرة (١٥ ستكر)", en: "Small sheet price (15 stickers)" },
+  "dash.special.pricePiece": { ar: "سعر القطعة", en: "Price per piece" },
+  "dash.special.priceImage": { ar: "سعر الصورة", en: "Price per picture" },
+  "dash.special.waterproof": { ar: "إضافة مقاوم للماء", en: "Waterproof add-on" },
+  "dash.special.waterproofHint": { ar: "اتركها فارغة إذا لم يتوفر.", en: "Leave empty if it isn't offered." },
+  "dash.special.themes": { ar: "المواضيع (للفلترة)", en: "Themes (for filters)" },
+  "dash.special.active": { ar: "ظاهر للزبائن", en: "Visible to customers" },
+  "dash.special.save": { ar: "حفظ المنتج", en: "Save product" },
+  "dash.special.empty": { ar: "لم تُنشئ أي منتج خاص بعد.", en: "You haven't made any special product yet." },
+  "dash.special.needName": { ar: "اكتب اسم المنتج.", en: "Give the product a name." },
+  "dash.special.needPrice": { ar: "حدد السعر.", en: "Set a price." },
+  "dash.special.missing": {
+    ar: "لتفعيل هذه الصفحة شغّل الملف docs/special-orders.sql في Supabase.",
+    en: "To turn this page on, run docs/special-orders.sql in Supabase.",
+  },
+  "dash.special.count": { ar: "{n} نموذج", en: "{n} samples" },
+  "dash.special.up": { ar: "تقديم", en: "Move earlier" },
+  "dash.special.down": { ar: "تأخير", en: "Move later" },
+  "dash.special.delete": { ar: "حذف", en: "Delete" },
+  "dash.special.deleteConfirm": { ar: "تأكيد الحذف", en: "Confirm delete" },
+  "dash.migrationSpecial": {
+    ar: "لم يُحفظ: شغّل الملف docs/special-orders.sql في Supabase أولاً.",
+    en: "Not saved: run docs/special-orders.sql in Supabase first.",
+  },
+
+  // Dashboard: sections
+  "dash.sections": { ar: "صفحات الأقسام", en: "Section pages" },
+  "dash.sections.hint": {
+    ar: "لكل قسم صفحته: صورته وأشكاله المتساقطة وموسيقاه.",
+    en: "Every section has its own page: its image, its falling shapes and its music.",
+  },
+  "dash.sections.missing": {
+    ar: "شغّل الملف docs/sections-and-notifications.sql في محرر SQL في Supabase مرة واحدة، وبعدها تقدر تعدّل الصفحات من هنا.",
+    en: "Run docs/sections-and-notifications.sql once in Supabase's SQL editor, then you can edit the pages from here.",
+  },
+  "dash.sections.default": { ar: "الشكل الأساسي", en: "Default look" },
+  "dash.sections.hasImage": { ar: "صورة خاصة", en: "Own image" },
+  "dash.sections.hasShapes": { ar: "أشكال خاصة: {n}", en: "Own shapes: {n}" },
+  "dash.sections.edit": { ar: "تعديل: {name}", en: "Edit: {name}" },
+  "dash.sections.remove": { ar: "إزالة", en: "Remove" },
+  "dash.sections.home": { ar: "الصفحة الرئيسية", en: "Home page" },
+  "dash.sections.open": { ar: "فتح الصفحة", en: "Open page" },
+  "dash.sections.image": { ar: "اختر صورة للقسم", en: "Choose an image" },
+  "dash.sections.imageHint": { ar: "تظهر أعلى صفحة القسم. عرضية وواضحة أفضل.", en: "Shown at the top of the section page. Wide and clear works best." },
+  "dash.sections.replace": { ar: "استبدال", en: "Replace" },
+  "dash.sections.titleAr": { ar: "عنوان الصفحة بالعربي (اختياري)", en: "Page title in Arabic (optional)" },
+  "dash.sections.titleEn": { ar: "عنوان الصفحة بالإنجليزي (اختياري)", en: "Page title in English (optional)" },
+  "dash.sections.taglineAr": { ar: "سطر تعريفي بالعربي (اختياري)", en: "Tagline in Arabic (optional)" },
+  "dash.sections.taglineEn": { ar: "سطر تعريفي بالإنجليزي (اختياري)", en: "Tagline in English (optional)" },
+  "dash.sections.particles": { ar: "الأشكال المتساقطة", en: "Falling shapes" },
+  "dash.sections.particlesHint": {
+    ar: "ارفع صور PNG بخلفية شفافة وستتساقط في هذه الصفحة. بدونها تتساقط أشكال الموسم إن كان مفعّلاً.",
+    en: "Upload PNGs with a transparent background and they'll fall on this page. Without them, the season's shapes fall, if one is on.",
+  },
+  "dash.sections.shape": { ar: "شكل", en: "Shape" },
+  "dash.sections.music": { ar: "الموسيقى", en: "Music" },
+  "dash.sections.opaque": {
+    ar: "إحدى الصور بلا خلفية شفافة، فستتساقط كمربع كامل. صورة PNG مفرّغة أجمل.",
+    en: "One picture has no transparent background, so it will fall as a full square. A cut-out PNG looks better.",
+  },
+  "dash.sections.musicHint": {
+    ar: "ملف mp3 من جهازك. تبدأ مع أول لمسة في الصفحة، وللزبون زر لإيقافها. الأفضل مقطع قصير أصغر من ٢ ميغابايت، فأغلب الزبائن على بيانات الهاتف.",
+    en: "An mp3 from your device. It starts with the first tap on the page, and customers can turn it off. A short clip under 2 MB is best: most customers are on mobile data.",
+  },
+  "dash.sections.audioFailed": {
+    ar: "لم يُرفع الملف. تأكد من الاتصال وحاول مرة أخرى.",
+    en: "The file didn't upload. Check your connection and try again.",
+  },
+  "dash.sections.audioBig": {
+    ar: "حجم الملف {n} ميغابايت، وقد يتأخر على الاتصال الضعيف.",
+    en: "This file is {n} MB and may be slow to start on a weak connection.",
+  },
+  "dash.sections.musicTitle": { ar: "اسم المقطع (اختياري)", en: "Track name (optional)" },
+  "dash.sections.audio": { ar: "اختر ملف mp3", en: "Choose an mp3" },
+  "dash.sections.loop": { ar: "تكرار الموسيقى", en: "Loop the music" },
+  "dash.sections.loopHint": { ar: "بدونه تُعزف مرة واحدة في كل زيارة.", en: "Without it, it plays once per visit." },
+  "dash.sections.badAudio": { ar: "اختر ملف mp3 أصغر من ١٢ ميغابايت.", en: "Choose an mp3 smaller than 12 MB." },
+  "dash.sections.save": { ar: "حفظ القسم", en: "Save section" },
+  "dash.sections.uploading": { ar: "يُرفع…", en: "Uploading…" },
+  "dash.migrationSections": {
+    ar: "لم يُحفظ: شغّل الملف docs/sections-and-notifications.sql في Supabase أولاً.",
+    en: "Not saved: run docs/sections-and-notifications.sql in Supabase first.",
+  },
+
+  // Dashboard: notifications
+  "dash.notifications": { ar: "الإشعارات", en: "Notifications" },
+  "dash.notif.hint": {
+    ar: "تظهر الرسالة في جرس الإشعارات عند كل من ترسلها إليه.",
+    en: "The message appears in the bell of everyone you send it to.",
+  },
+  "dash.notif.new": { ar: "رسالة جديدة", en: "New message" },
+  "dash.notif.preview": { ar: "هكذا تظهر للزبون", en: "What the customer sees" },
+  "dash.notif.change": { ar: "تغيير الزبون", en: "Change customer" },
+  "dash.notif.failed": { ar: "لم تُرسل. حاول مرة أخرى.", en: "Not sent. Try again." },
+  "dash.notif.recall": { ar: "سحب", en: "Take back" },
+  "dash.notif.recallConfirm": { ar: "تأكيد السحب", en: "Confirm" },
+  "dash.notif.write": { ar: "إرسال رسالة", en: "Send a message" },
+  "dash.notif.to": { ar: "إلى", en: "To" },
+  "dash.notif.everyone": { ar: "كل الزبائن", en: "Everyone" },
+  "dash.notif.one": { ar: "زبون محدد", en: "One customer" },
+  "dash.notif.search": { ar: "ابحث بالاسم أو رقم الهاتف", en: "Search by name or phone" },
+  "dash.notif.noMatch": { ar: "لا يوجد حساب بهذا الاسم أو الرقم.", en: "No account matches." },
+  "dash.notif.titleAr": { ar: "العنوان (عربي)", en: "Title (Arabic)" },
+  "dash.notif.titleEn": { ar: "العنوان (إنجليزي، اختياري)", en: "Title (English, optional)" },
+  "dash.notif.bodyAr": { ar: "الرسالة (عربي)", en: "Message (Arabic)" },
+  "dash.notif.bodyEn": { ar: "الرسالة (إنجليزي، اختياري)", en: "Message (English, optional)" },
+  "dash.notif.link": { ar: "عند الضغط يفتح", en: "Tapping opens" },
+  "dash.notif.linkNone": { ar: "لا شيء", en: "Nothing" },
+  "dash.notif.linkNew": { ar: "المنتجات الجديدة", en: "New products" },
+  "dash.notif.send": { ar: "إرسال", en: "Send" },
+  "dash.notif.sendConfirm": { ar: "تأكيد الإرسال للجميع", en: "Confirm: send to everyone" },
+  "dash.notif.sent": { ar: "أُرسلت", en: "Sent" },
+  "dash.notif.history": { ar: "الرسائل المرسلة", en: "Sent messages" },
+  "dash.notif.historyEmpty": { ar: "لم ترسل أي رسالة بعد.", en: "Nothing sent yet." },
+  "dash.notif.needTitle": { ar: "اكتب عنوان الرسالة.", en: "Give the message a title." },
+  "dash.notif.needTarget": { ar: "اختر الزبون.", en: "Choose the customer." },
 
   // Misc
   currency: { ar: "د.ع", en: "IQD" },

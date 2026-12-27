@@ -5,6 +5,8 @@ export const TAGS = {
   fandoms: "fandoms",
   offers: "offers",
   settings: "settings",
+  /** the special-orders products (docs/special-orders.sql) */
+  special: "special",
   /** units-sold aggregate — invalidated whenever an order is placed */
   sales: "sales",
 } as const;

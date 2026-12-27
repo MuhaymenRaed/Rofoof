@@ -20,7 +20,8 @@ import {
   getSiteSettings,
   getFeaturedGroups,
 } from "@/lib/data/catalog";
-import { CustomRequestModal } from "@/components/layout/custom-request-modal";
+import { getSpecialProducts } from "@/lib/data/special";
+import { getSectionStyles } from "@/lib/data/sections";
 import { ManualOrderModal } from "@/components/layout/manual-order-modal";
 import { Ticker } from "@/components/layout/ticker";
 import { Header } from "@/components/layout/header";
@@ -35,6 +36,8 @@ import { OfflineBanner } from "@/components/layout/offline-banner";
 import { DeviceIdKeeper } from "@/components/layout/device-id-keeper";
 import { TourProvider } from "@/components/tour/tour-provider";
 import { SeasonLayer } from "@/components/season/snow-field";
+import { SectionSound } from "@/components/sections/section-sound";
+import { WelcomeBack } from "@/components/home/welcome-back";
 
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
@@ -141,6 +144,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     volumeTiers,
     siteSettings,
     featuredGroups,
+    specialProducts,
+    sectionStyles,
   ] = await Promise.all([
     getProducts(),
     getAnnouncement(),
@@ -152,6 +157,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     getVolumeTiers(),
     getSiteSettings(),
     getFeaturedGroups(),
+    getSpecialProducts(),
+    getSectionStyles(),
   ]);
 
   return (
@@ -182,6 +189,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               volumeTiers={volumeTiers}
               siteSettings={siteSettings}
               customPricing={customPricing}
+              specialProducts={specialProducts}
+              sectionStyles={sectionStyles}
               initialAnnouncement={announcement}
             >
               {/* Wraps everything the tour points at AND the footer's replay
@@ -206,6 +215,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 {/* One basket for the whole site, on every page — see the
                     note in FloatingCart. */}
                 <FloatingCart />
+                {/* The page's music, where the admin gave it any */}
+                <SectionSound />
+                {/* What someone missed, when they've been away a while */}
+                <WelcomeBack />
                 <OfflineBanner />
                 {/* Renders nothing — keeps the coupon device marker alive */}
                 <DeviceIdKeeper />
@@ -215,7 +228,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 <VisitTracker />
                 <CartDrawer />
                 <QuickViewModal />
-                <CustomRequestModal />
                 {/* Renders nothing for anyone but an admin — see ManualOrderModal */}
                 <ManualOrderModal />
               </TourProvider>

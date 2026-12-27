@@ -17,6 +17,7 @@ import type { DictKey } from "@/lib/i18n";
 
 const SHOP_LINKS: { href: string; key: DictKey }[] = [
   { href: "/store", key: "nav.store" },
+  { href: "/special", key: "special.page.title" },
   { href: "/orders", key: "nav.orders" },
   { href: "/favorites", key: "nav.favorites" },
 ];
