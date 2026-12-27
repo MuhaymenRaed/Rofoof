@@ -14,7 +14,7 @@ import {
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
-import { Bag, ChevronEnd, Home } from "@/components/icons";
+import { Bag, ChevronEnd, Home, Sparkles } from "@/components/icons";
 import { ROUTE_LABELS, TOUR_DONE_KEY, TOUR_STEPS } from "@/lib/tour/steps";
 
 interface TourContextValue {
@@ -507,6 +507,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         publish();
         if (Date.now() < until) raf = requestAnimationFrame(tick);
+        // Measured while its page was still sliding in, a target comes to rest
+        // higher than it was scrolled to, behind the header. Already in the
+        // right place, this does nothing.
+        else scrollToTarget(el, !reduced);
       };
       tick();
       window.addEventListener("scroll", onViewportChange, { passive: true });
@@ -673,7 +677,7 @@ function TourTravel({
   label: string;
 }) {
   const reduced = prefersReducedMotion();
-  const Mark = route === "/store" ? Bag : Home;
+  const Mark = { "/store": Bag, "/special": Sparkles }[route] ?? Home;
 
   return (
     <div

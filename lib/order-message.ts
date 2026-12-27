@@ -2,7 +2,7 @@ import { translate, type Lang } from "./i18n";
 import { formatPrice } from "./format";
 import { provinceLabelKey } from "./provinces";
 import { type Order } from "./products";
-import { specSummary } from "./special";
+import { requestSummary, splitSpecialItems, type SpecialRequest } from "./special";
 
 /**
  * Most line items to spell out before summarising the rest.
@@ -42,12 +42,9 @@ function itemLine(item: Order["items"][number], lang: Lang): string {
   const notes: string[] = [];
   if (item.freeQty > 0) notes.push(`${item.freeQty} ${t("wa.free")}`);
   if (item.waterproof) notes.push(t("wa.waterproof"));
-  // A special order says what was ordered: stickers on the sheet, medals by
-  // size. For a classic custom request the piece count IS its image count, the
-  // number the customer recognises from what they uploaded.
-  if (item.spec) {
-    notes.push(specSummary(item.spec, t));
-  } else if (item.customImages.length > 0) {
+  // For a classic custom request the piece count IS its image count, the number
+  // the customer recognises from what they uploaded.
+  if (item.customImages.length > 0) {
     notes.push(`${item.customImages.length} ${t("wa.customImages")}`);
   }
   // The kind is deliberately NOT repeated here: a custom line's stored name is
@@ -56,6 +53,14 @@ function itemLine(item: Order["items"][number], lang: Lang): string {
   const suffix = notes.length > 0 ? ` (${notes.join(" · ")})` : "";
   const label = variant ? `${name} — ${variant}` : name;
   return `• ${label} ×${item.qty}${suffix} = ${formatPrice(item.lineTotal, lang)}`;
+}
+
+/** One special request as a bullet, however many sheets it is. */
+function requestLine(request: SpecialRequest<Order["items"][number]>, lang: Lang): string {
+  const t = (k: Parameters<typeof translate>[0]) => translate(k, lang);
+  const name = lang === "ar" ? request.nameAr : request.nameEn || request.nameAr;
+  const notes = [requestSummary(request, t), ...(request.waterproof ? [t("wa.waterproof")] : [])];
+  return `• ${t("special.badge")}: ${name} (${notes.join(" · ")}) = ${formatPrice(request.total, lang)}`;
 }
 
 export function buildOrderConfirmationMessage(order: Order, lang: Lang = "ar"): string {
@@ -74,8 +79,10 @@ export function buildOrderConfirmationMessage(order: Order, lang: Lang = "ar"): 
 
   if (order.items.length > 0) {
     lines.push("", `${t("wa.items")}:`);
-    for (const item of order.items.slice(0, MAX_ITEM_LINES)) lines.push(itemLine(item, lang));
-    const hidden = order.items.length - MAX_ITEM_LINES;
+    const { requests, rest } = splitSpecialItems(order.items);
+    const bullets = [...requests.map((r) => requestLine(r, lang)), ...rest.map((item) => itemLine(item, lang))];
+    lines.push(...bullets.slice(0, MAX_ITEM_LINES));
+    const hidden = bullets.length - MAX_ITEM_LINES;
     // The totals below still cover every line, so the customer is never quoted
     // a figure that doesn't match what they're agreeing to.
     if (hidden > 0) lines.push(t("wa.moreItems").replace("{n}", String(hidden)));

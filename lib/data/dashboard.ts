@@ -133,11 +133,22 @@ export interface DashboardCustomer {
   name: string | null;
   /** null for a registered shopper who has no number on file yet */
   phone: string | null;
+  phone2: string | null;
   /** from the profile's own default_province_code, not any one order's address */
   provinceCode: string | null;
+  /** YYYY-MM-DD the account was made */
+  joined: string | null;
   /** their latest order's status — null when they have not ordered yet */
   status: OrderStatus | null;
   orders: number;
+  /** what all of those orders come to, delivery included */
+  spent: number;
+  /** how many of them carried a design of the customer's own */
+  customOrders: number;
+  /** where the last order went */
+  address: string | null;
+  /** the latest few, newest first */
+  recent: { code: string; date: string; status: OrderStatus; total: number; custom: boolean }[];
 }
 
 /** KPI cards — aggregated in one round-trip via the dashboard_stats() RPC. */
@@ -556,6 +567,102 @@ interface AdminCustomerRow {
   orders: number;
 }
 
+/** How many of a customer's orders their row lists. */
+const RECENT_ORDERS = 5;
+
+/**
+ * Everything else worth knowing about these customers: when they joined, what
+ * they have spent, where their orders go. Two reads for the whole page of them.
+ *
+ * With the service role, because profiles are private to their owners; every
+ * caller has checked for an admin first. If it fails, the list still stands
+ * with what admin_customers() said.
+ */
+async function withDetails(rows: AdminCustomerRow[]): Promise<DashboardCustomer[]> {
+  const ids = rows.map((r) => r.id);
+  const admin = createAdminClient();
+  const [profiles, orders] = await Promise.all([
+    admin.from("profiles").select("id, phone2, created_at").in("id", ids),
+    admin
+      .from("orders")
+      .select("user_id, code, status, created_at, subtotal, discount_total, delivery_fee, is_custom, address_line")
+      .in("user_id", ids)
+      .eq("is_deleted", false)
+      .order("created_at", { ascending: false })
+      .limit(1000),
+  ]);
+  if (profiles.error) console.error("[dashboard] customer profiles:", profiles.error);
+  if (orders.error) console.error("[dashboard] customer orders:", orders.error);
+
+  const profileOf = new Map((profiles.data ?? []).map((p) => [p.id, p]));
+  const ordersOf = new Map<string, NonNullable<typeof orders.data>>();
+  for (const o of orders.data ?? []) {
+    if (!o.user_id) continue;
+    const list = ordersOf.get(o.user_id);
+    if (list) list.push(o);
+    else ordersOf.set(o.user_id, [o]);
+  }
+  // The same sum as the order card's, not the stored total.
+  const paid = (o: { subtotal: number; discount_total: number; delivery_fee: number }) =>
+    Math.max(o.subtotal - o.discount_total, 0) + o.delivery_fee;
+
+  return rows.map((r) => {
+    const profile = profileOf.get(r.id);
+    const mine = ordersOf.get(r.id) ?? [];
+    return {
+      id: r.id,
+      name: r.name?.trim() || null,
+      phone: r.phone?.trim() || null,
+      phone2: profile?.phone2?.trim() || null,
+      provinceCode: r.province_code,
+      joined: profile?.created_at.slice(0, 10) ?? null,
+      status: r.status ?? (mine[0]?.status as OrderStatus | undefined) ?? null,
+      orders: Number(r.orders ?? 0) || mine.length,
+      spent: mine.reduce((s, o) => s + paid(o), 0),
+      customOrders: mine.filter((o) => o.is_custom).length,
+      address: mine.find((o) => o.address_line?.trim())?.address_line?.trim() ?? null,
+      recent: mine.slice(0, RECENT_ORDERS).map((o) => ({
+        code: o.code,
+        date: o.created_at.slice(0, 10),
+        status: o.status as OrderStatus,
+        total: paid(o),
+        custom: o.is_custom,
+      })),
+    };
+  });
+}
+
+/**
+ * Customers whose name or number contains what was typed, newest accounts first.
+ * Its own query: admin_customers() lists, it doesn't look anyone up.
+ */
+async function findCustomers(search: string, offset: number, limit: number): Promise<CustomersPage> {
+  // Commas, brackets and wildcards are syntax in the filter below.
+  const term = search.replace(/[%_,()"'\\*:]/g, " ").trim();
+  if (!term) return { customers: [], hasMore: false };
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("profiles")
+    .select("id, full_name, phone, default_province_code")
+    .or(["full_name", "phone", "phone2"].map((c) => `${c}.ilike.%${term}%`).join(","))
+    .order("created_at", { ascending: false })
+    .range(offset, offset + limit);
+  if (error || !data) {
+    console.error("[dashboard] customer search:", error);
+    return { customers: [], hasMore: false };
+  }
+  // No status or count here: withDetails() takes them from the orders it reads.
+  const rows = data.slice(0, limit).map((p) => ({
+    id: p.id,
+    name: p.full_name,
+    phone: p.phone,
+    province_code: p.default_province_code,
+    status: null,
+    orders: 0,
+  }));
+  return { customers: await withDetails(rows), hasMore: data.length > limit };
+}
+
 /**
  * A page of customers, via admin_customers(): one row per registered account
  * (profiles), named and located from the profile itself — never from an
@@ -567,7 +674,8 @@ interface AdminCustomerRow {
  * Every field except `id` is read as nullable — someone who has signed up but
  * not ordered yet has no phone/province/status to show.
  */
-export async function getCustomers(offset = 0, limit = 30): Promise<CustomersPage> {
+export async function getCustomers(offset = 0, limit = 30, search = ""): Promise<CustomersPage> {
+  if (search.trim()) return findCustomers(search, offset, limit);
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.rpc("admin_customers", {
     p_limit: limit + 1,
@@ -579,17 +687,7 @@ export async function getCustomers(offset = 0, limit = 30): Promise<CustomersPag
   }
   const rows = data as unknown as AdminCustomerRow[];
   const hasMore = rows.length > limit;
-  return {
-    customers: rows.slice(0, limit).map((r) => ({
-      id: r.id,
-      name: r.name?.trim() || null,
-      phone: r.phone?.trim() || null,
-      provinceCode: r.province_code,
-      status: r.status,
-      orders: Number(r.orders ?? 0),
-    })),
-    hasMore,
-  };
+  return { customers: await withDetails(rows.slice(0, limit)), hasMore };
 }
 
 /**

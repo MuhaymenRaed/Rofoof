@@ -7,7 +7,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { RetryImage } from "@/components/ui/retry-image";
 import { Lightbox } from "@/components/ui/lightbox";
 import { QtyStepper } from "@/components/ui/qty-stepper";
-import { BroochPiece, MedalPiece, PosterPiece, SheetPreview } from "@/components/special/pieces";
+import { BroochPiece, MedalPiece, PosterPiece, SheetPreview, SheetThumb } from "@/components/special/pieces";
 import { KindMark } from "@/components/special/kind-mark";
 import {
   Cart,
@@ -267,8 +267,15 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   /* --------------------------------- prices --------------------------------- */
 
   const autoTotal = sticker
-    ? sheets.reduce((s, sh) => s + (sh.designs.length ? sheetPrice(product, sh.size, waterproof) : 0), 0)
-    : piecePrice(product, waterproof) * (legacy ? pieces.length : sumCopies(pieces));
+    ? sheets.reduce(
+        (s, sh) => s + (sh.designs.length ? sheetPrice(product, sh.size, waterproof, sumCopies(sh.designs)) : 0),
+        0,
+      )
+    : pieces.reduce(
+        (s, p) =>
+          s + piecePrice(product, waterproof, product.kind === "medal" ? p.size : "large") * (legacy ? 1 : p.copies),
+        0,
+      );
   // Offered only once auth has resolved, so it can't flash up for a customer.
   // An empty box is an admin who hasn't typed yet, not a price of zero.
   const canPriceManually = ready && isAdmin;
@@ -716,7 +723,7 @@ function SizeToggle<T extends string>({
               {on && <Check size={small ? 11 : 14} />}
             </span>
             {o.price && (
-              <span className={`mt-1 block text-[15px] font-black tabular-nums ${on ? "text-[var(--c)]" : "text-ink"}`}>
+              <span className={`block font-black tabular-nums ${small ? "mt-0.5 text-[11px]" : "mt-1 text-[15px]"} ${on ? "text-[var(--c)]" : "text-ink"}`}>
                 {o.price}
               </span>
             )}
@@ -756,6 +763,13 @@ function StickerBuilder({
   const spec = SHEET[sheet.size];
   const count = sumCopies(sheet.designs);
   const issue = sheet.designs.length > 0 ? sheetIssue(sheet.size, count) : null;
+  const perSticker = product.pricePerSticker;
+  /** What this sheet would hold at a size, which its price may depend on. */
+  const countAt = (size: PieceSize) => {
+    const { capacity } = SHEET[size];
+    if (sheet.designs.length === 0 || (sheet.auto && size !== sheet.size)) return capacity;
+    return Math.min(count, capacity);
+  };
 
   const update = (patch: Partial<Sheet>) =>
     onChange(sheets.map((s, i) => (i === active ? { ...s, ...patch } : s)));
@@ -794,26 +808,37 @@ function StickerBuilder({
     <div>
       <HintBox>{t("special.hint.sticker")}</HintBox>
 
-      {/* Sheets, like tabs on a stack of paper */}
-      <div className="no-scrollbar -mx-5 mt-4 flex items-stretch gap-2 overflow-x-auto px-5 sm:-mx-6 sm:px-6">
+      {/* As many sheets as they like, each with its own size and pictures */}
+      <p className="mt-5 flex items-baseline justify-between gap-3 text-xs font-bold text-ink-2">
+        {t("special.sheets")}
+        <span className="text-[11px] font-semibold text-ink-3">{t("special.sheetsHint").replace("{n}", String(MAX_SHEETS))}</span>
+      </p>
+      <div className="no-scrollbar -mx-5 mt-2 flex items-stretch gap-2.5 overflow-x-auto px-5 py-1 sm:-mx-6 sm:px-6">
         {sheets.map((s, i) => {
           const n = sumCopies(s.designs);
           const bad = s.designs.length > 0 && sheetIssue(s.size, n) !== null;
+          const on = i === active;
           return (
             <button
               key={s.id}
               type="button"
               onClick={() => onActive(i)}
-              aria-pressed={i === active}
-              className={`tap shrink-0 rounded-2xl border px-3.5 py-2 text-start transition ${
-                i === active ? "border-[var(--c)] bg-[color-mix(in_srgb,var(--c)_10%,var(--surface))]" : "border-line bg-surface hover:border-[var(--c)]"
+              aria-pressed={on}
+              className={`tap flex shrink-0 items-center gap-2.5 rounded-2xl border-2 p-2 pe-3.5 text-start transition ${
+                on ? "border-[var(--c)] bg-[color-mix(in_srgb,var(--c)_10%,var(--surface))]" : "border-line-2 bg-surface hover:border-[var(--c)]"
               }`}
             >
-              <span className={`block text-xs font-extrabold ${i === active ? "text-[var(--c)]" : "text-ink"}`}>
-                {t("special.sheet")} {i + 1}
+              <span className={`grid place-items-center ${s.size === "large" ? "w-9" : "w-7"}`}>
+                <SheetThumb designs={s.designs.slice(0, 4).map((d) => previewOf(d.art))} />
               </span>
-              <span className={`mt-0.5 block text-[10px] font-bold tabular-nums ${bad ? "text-red-500" : "text-ink-3"}`}>
-                {t(SHEET[s.size].labelKey)} · {n}/{SHEET[s.size].capacity}
+              <span>
+                <span className={`block text-xs font-extrabold ${on ? "text-[var(--c)]" : "text-ink"}`}>
+                  {t("special.sheet")} {i + 1}
+                </span>
+                <span className="mt-0.5 block text-[10px] font-semibold text-ink-3">{t(MEDAL_SIZE_KEY[s.size])}</span>
+                <span className={`block text-[10px] font-bold tabular-nums ${bad ? "text-red-500" : "text-ink-3"}`}>
+                  {n}/{SHEET[s.size].capacity}
+                </span>
               </span>
             </button>
           );
@@ -822,9 +847,9 @@ function StickerBuilder({
           <button
             type="button"
             onClick={() => addSheet()}
-            className="tap flex shrink-0 items-center gap-1.5 rounded-2xl border-2 border-dashed border-line px-3.5 text-xs font-bold text-ink-2 transition hover:border-[var(--c)] hover:text-[var(--c)]"
+            className="tap flex min-h-16 shrink-0 items-center gap-1.5 rounded-2xl border-2 border-dashed border-[color-mix(in_srgb,var(--c)_45%,transparent)] bg-[color-mix(in_srgb,var(--c)_5%,var(--surface))] px-4 text-xs font-bold text-[var(--c)] transition hover:border-[var(--c)]"
           >
-            <Plus size={14} />
+            <Plus size={15} />
             {t("special.addSheet")}
           </button>
         )}
@@ -833,13 +858,22 @@ function StickerBuilder({
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] lg:items-start">
         {/* The sheet as it will be printed */}
         <div className="mx-auto w-full max-w-[15.5rem] sm:max-w-[17rem]">
-          <SheetPreview size={sheet.size} designs={sheet.designs.map((d) => ({ src: previewOf(d.art), copies: d.copies }))} />
-          <p className="mt-2 text-center text-[11px] font-bold text-ink-2">{t("special.previewSheet")}</p>
+          <div className="relative">
+            {/* The other sheets of the order, under this one */}
+            {sheets.length > 2 && <span aria-hidden="true" className="absolute inset-0 translate-x-2 translate-y-2 rotate-2 rounded-[3%] border border-zinc-200 bg-zinc-100" />}
+            {sheets.length > 1 && <span aria-hidden="true" className="absolute inset-0 translate-x-1 translate-y-1 rotate-1 rounded-[3%] border border-zinc-200 bg-zinc-50" />}
+            <SheetPreview
+              key={sheet.id}
+              size={sheet.size}
+              designs={sheet.designs.map((d) => ({ src: previewOf(d.art), copies: d.copies }))}
+            />
+          </div>
+          <p className="mt-3 text-center text-[11px] font-bold text-ink-2">{t("special.previewSheet")}</p>
           <p className="text-center text-[10px] leading-relaxed text-ink-3">{t("special.previewNote")}</p>
         </div>
 
         <div className="space-y-4">
-          {/* Size — the price beside each, since the count never changes it */}
+          {/* Size, with what this sheet costs at each */}
           <div>
             <p className="mb-2 text-xs font-bold text-ink-2">{t("special.size")}</p>
             <SizeToggle<PieceSize>
@@ -848,11 +882,18 @@ function StickerBuilder({
               options={(["large", "small"] as const).map((s) => ({
                 id: s,
                 label: t(SHEET[s].labelKey),
-                price: formatPrice(sheetPrice(product, s, waterproof), lang),
+                price: formatPrice(sheetPrice(product, s, waterproof, countAt(s)), lang),
                 note: t("special.holds").replace("{n}", String(SHEET[s].capacity)).replace("{m}", String(SHEET[s].min)),
               }))}
             />
-            <p className="mt-2 text-[11px] font-semibold text-ink-3">{t("special.sheetPriceNote")}</p>
+            <p className="mt-2 text-[11px] font-semibold tabular-nums text-ink-3">
+              {perSticker > 0
+                ? t("special.stickerPriceNote")
+                    .replace("{base}", formatPrice(sheetPrice(product, sheet.size, waterproof, 0), lang))
+                    .replace("{n}", String(countAt(sheet.size)))
+                    .replace("{each}", formatPrice(perSticker, lang))
+                : t("special.sheetPriceNote")}
+            </p>
           </div>
 
           {/* How full this sheet is */}
@@ -976,9 +1017,10 @@ function PieceBuilder({
   const kind = product.kind;
   const legacy = !!product.legacy;
   const medal = kind === "medal" && !legacy;
-  const sizes: { id: PieceSize; label: string }[] = (["large", "small"] as const).map((s) => ({
+  const sizes = (["large", "small"] as const).map((s) => ({
     id: s,
     label: t(MEDAL_SIZE_KEY[s]),
+    price: formatPrice(piecePrice(product, false, s), lang),
   }));
   const set = (i: number, patch: Partial<Piece>) =>
     onChange(pieces.map((p, j) => (j === i ? { ...p, ...patch } : p)));
@@ -1011,23 +1053,29 @@ function PieceBuilder({
     <div>
       <HintBox>{hint}</HintBox>
 
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold text-ink-2">
+      {medal && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs font-bold text-ink-2">{t(pieces.length > 1 ? "special.sizeAll" : "special.size")}</p>
+          <SizeToggle<PieceSize>
+            value={size}
+            onChange={onSizeAll}
+            options={sizes.map((s) => ({ ...s, note: t("special.perPiece") }))}
+          />
+        </div>
+      )}
+      <div className="mt-4 flex items-baseline justify-between gap-3 text-xs font-bold text-ink-2">
+        {medal ? (
+          <p>{t("special.yourPieces")}</p>
+        ) : (
+          <p>
             {t(KIND_KEY[kind])} · {formatPrice(piecePrice(product, false), lang)}{" "}
             <span className="font-semibold text-ink-3">{t(kind === "poster" ? "special.perImage" : "special.perPiece")}</span>
           </p>
-          {pieces.length > 0 && (
-            <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-ink-3">
-              {legacy ? pieces.length : sumCopies(pieces)} {t("special.unit.pieces")}
-            </p>
-          )}
-        </div>
-        {medal && (
-          <div className="w-52">
-            <p className="mb-1.5 text-[11px] font-bold text-ink-3">{t(pieces.length > 1 ? "special.sizeAll" : "special.size")}</p>
-            <SizeToggle<PieceSize> small value={size} onChange={onSizeAll} options={sizes} />
-          </div>
+        )}
+        {pieces.length > 0 && (
+          <p className="text-[11px] font-semibold tabular-nums text-ink-3">
+            {legacy ? pieces.length : sumCopies(pieces)} {t("special.unit.pieces")}
+          </p>
         )}
       </div>
 

@@ -22,8 +22,12 @@ import type { DictKey } from "@/lib/i18n";
  * the one step covering them was split to match. Not bumped for the shorter
  * copy — bumped because the shop now works differently, and someone who took
  * the v3 tour was taught a filter that no longer behaves the way they were told.
+ *
+ * v5: special orders have a page of their own, and the walkthrough goes there.
+ * Shown to everyone once more, because it is the part of the shop nobody who took
+ * an earlier tour has been told about.
  */
-export const TOUR_DONE_KEY = "rofoof_tour_completed_v4";
+export const TOUR_DONE_KEY = "rofoof_tour_completed_v5";
 
 export interface TourStep {
   /** stable key for React and for the engine's per-step state */
@@ -45,8 +49,8 @@ export interface TourStep {
   route?: string;
   /**
    * This target may legitimately not be on the page — the delivery banner is
-   * switchable from the dashboard, and the custom-order card only exists on the
-   * first page of the store. Such a step gets a much shorter grace period before
+   * switchable from the dashboard, and a page whose products are all hidden has no
+   * card to point at. Such a step gets a much shorter grace period before
    * being passed over, so a switched-off section doesn't leave the visitor
    * staring at a scrim for several seconds waiting for something that is never
    * coming.
@@ -66,16 +70,18 @@ export interface TourStep {
 export const ROUTE_LABELS: Record<string, DictKey> = {
   "/": "nav.home",
   "/store": "nav.store",
+  "/special": "special.page.title",
 };
 
 /**
  * The walkthrough, in the order a visitor actually meets the shop.
  *
  * It starts where they landed — the home page gets explained before anyone is
- * taken anywhere — and only then moves to the store. Grouped by route so the
- * whole tour costs exactly one navigation, which matters on the connections this
- * shop is used over: four stops on `/`, five on `/store`, then three on whatever
- * page the visitor is left on.
+ * taken anywhere — and only then moves to the store, and from there to special
+ * orders. Grouped by route so the whole tour costs exactly two navigations, which
+ * matters on the connections this shop is used over: four stops on `/`, four on
+ * `/store`, two on `/special`, then the rest on whatever page the visitor is left
+ * on.
  *
  * `optional` stops are resolved against the live DOM the moment the tour reaches
  * their page, not when it reaches them — see the tour provider. That is what
@@ -166,19 +172,30 @@ export const TOUR_STEPS: TourStep[] = [
     bodyKey: "tour.order.body",
   },
   {
+    // The other half of the shop: things made from the customer's own pictures.
+    // The three numbered steps on the page are the explanation; this stands
+    // beside them.
+    id: "special",
+    target: "#tour-special-steps",
+    route: "/special",
+    titleKey: "tour.special.title",
+    bodyKey: "tour.special.body",
+  },
+  {
+    // The first card, for all of them: a sample of the shop's work that opens the
+    // window where the order is made.
+    id: "special-card",
+    target: '[data-tour="special-card"]',
+    route: "/special",
+    optional: true,
+    titleKey: "tour.specialCard.title",
+    bodyKey: "tour.specialCard.body",
+  },
+  {
     id: "favorites",
     target: '[data-tour="favorites"]',
     titleKey: "tour.favorites.title",
     bodyKey: "tour.favorites.body",
-  },
-  {
-    id: "custom",
-    target: "#tour-custom-order",
-    route: "/store",
-    // Only rendered on the first page of the store grid.
-    optional: true,
-    titleKey: "tour.custom.title",
-    bodyKey: "tour.custom.body",
   },
   {
     // The floating basket — one element now, on every page and every

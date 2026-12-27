@@ -1,15 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { useStore } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
-import { ProfileModal } from "@/components/layout/profile-modal";
 
 export function AccountMenu() {
   const { t } = useStore();
   const { user, ready } = useAuth();
-  const [open, setOpen] = useState(false);
 
   // Avoid hydration flicker before the session resolves.
   if (!ready) return <span className="h-9 w-9" aria-hidden />;
@@ -32,18 +29,14 @@ export function AccountMenu() {
   const initial = (user.name?.[0] ?? "؟").toUpperCase();
 
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={t("profile.title")}
-        id="tour-user-profile"
-        data-tour="profile"
-        className="tap cta grid h-9 w-9 place-items-center rounded-full bg-brand text-sm font-black text-white ring-2 ring-transparent transition hover:ring-brand-line"
-      >
-        {initial}
-      </button>
-      <ProfileModal open={open} onClose={() => setOpen(false)} />
-    </>
+    <Link
+      href="/profile"
+      aria-label={t("profile.title")}
+      id="tour-user-profile"
+      data-tour="profile"
+      className="tap cta grid h-9 w-9 place-items-center rounded-full bg-brand text-sm font-black text-white ring-2 ring-transparent transition hover:ring-brand-line"
+    >
+      {initial}
+    </Link>
   );
 }

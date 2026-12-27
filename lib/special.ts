@@ -31,10 +31,12 @@ export interface SpecialProduct {
   samples: string[];
   /** theme categories, for the filters */
   categoryCodes: string[];
-  /** per piece — or, for stickers, per LARGE sheet */
+  /** per piece — for stickers per LARGE sheet, for medals per LARGE one */
   price: number;
-  /** per SMALL sheet (stickers); null = same as the large one */
+  /** per SMALL sheet or SMALL medal; null = same as the large one */
   priceSmall: number | null;
+  /** added for every sticker on a sheet; 0 = the count never changes the price */
+  pricePerSticker: number;
   /** added per piece / per sheet; null = waterproof isn't offered */
   waterproofExtra: number | null;
   active: boolean;
@@ -48,6 +50,9 @@ export interface SpecialProduct {
    */
   legacy?: boolean;
 }
+
+/** The part of a product that decides what a request costs. */
+export type SpecialPricing = Pick<SpecialProduct, "price" | "priceSmall" | "pricePerSticker" | "waterproofExtra">;
 
 /** What each sheet size holds and needs, and how its preview is laid out. */
 export const SHEET: Record<
@@ -148,39 +153,41 @@ export function fillSheet<T extends { copies: number }>(designs: T[], size: Piec
   });
 }
 
-/** Price of one sheet; the count on it never changes it. */
-export function sheetPrice(
-  p: Pick<SpecialProduct, "price" | "priceSmall" | "waterproofExtra">,
-  size: PieceSize,
-  waterproof: boolean,
-): number {
-  const base = size === "large" ? p.price : (p.priceSmall ?? p.price);
-  return base + (waterproof ? (p.waterproofExtra ?? 0) : 0);
+/** The large or the small price: a blank small one means "same as large". */
+const sizePrice = (p: SpecialPricing, size: PieceSize) =>
+  size === "small" ? (p.priceSmall ?? p.price) : p.price;
+
+/** Price of one sheet: the paper, plus the admin's price per sticker if any. */
+export function sheetPrice(p: SpecialPricing, size: PieceSize, waterproof: boolean, count: number): number {
+  return sizePrice(p, size) + p.pricePerSticker * count + (waterproof ? (p.waterproofExtra ?? 0) : 0);
 }
 
-/** Price of one brooch, medal or poster. */
-export function piecePrice(
-  p: Pick<SpecialProduct, "price" | "waterproofExtra">,
-  waterproof: boolean,
-): number {
-  return p.price + (waterproof ? (p.waterproofExtra ?? 0) : 0);
+/** Price of one brooch, medal or poster. Only medals come in two sizes. */
+export function piecePrice(p: SpecialPricing, waterproof: boolean, size: PieceSize = "large"): number {
+  return sizePrice(p, size) + (waterproof ? (p.waterproofExtra ?? 0) : 0);
 }
 
-/** The cheapest thing on the card: "from 3,000" for stickers. */
-export function lowestSpecialPrice(p: SpecialProduct): number {
-  return p.kind === "sticker" && !p.legacy ? Math.min(p.price, p.priceSmall ?? p.price) : p.price;
+/** The cheapest thing on the card, and whether anything on it costs more. */
+export function priceRange(p: SpecialProduct): { from: number; ranged: boolean } {
+  if (p.legacy || (p.kind !== "sticker" && p.kind !== "medal")) return { from: p.price, ranged: false };
+  const each =
+    p.kind === "sticker"
+      ? (["large", "small"] as const).map((s) => sheetPrice(p, s, false, SHEET[s].min))
+      : [p.price, p.priceSmall ?? p.price];
+  return { from: Math.min(...each), ranged: each[0] !== each[1] || (p.kind === "sticker" && p.pricePerSticker > 0) };
 }
+export const lowestSpecialPrice = (p: SpecialProduct) => priceRange(p).from;
 
-export function specialLineTotal(
-  line: SpecialCartLine,
-  p: Pick<SpecialProduct, "price" | "priceSmall" | "waterproofExtra"> | undefined,
-): number {
+export function specialLineTotal(line: SpecialCartLine, p: SpecialPricing | undefined): number {
   if (line.manualTotal != null) return line.manualTotal;
   if (!p) return 0;
   if (line.kind === "sticker") {
-    return (line.sheets ?? []).reduce((s, sh) => s + sheetPrice(p, sh.size, line.waterproof), 0);
+    return (line.sheets ?? []).reduce(
+      (s, sh) => s + sheetPrice(p, sh.size, line.waterproof, sumCopies(sh.designs)),
+      0,
+    );
   }
-  return piecePrice(p, line.waterproof) * sumCopies(line.designs ?? []);
+  return (line.designs ?? []).reduce((s, d) => s + piecePrice(p, line.waterproof, d.size) * d.copies, 0);
 }
 
 /** What the basket badge counts: sheets for stickers, pieces for the rest. */
@@ -198,6 +205,9 @@ export interface OrderItemSpec {
   count: number;
   /** which sheet of the request this is */
   sheet?: number;
+  /** which special request of the order this line belongs to, from 1 */
+  request?: number;
+  specialId?: string;
   designs: SpecialDesign[];
 }
 
@@ -224,8 +234,97 @@ export function parseSpec(raw: unknown): OrderItemSpec | null {
     ...(isSize(r.size) ? { size: r.size } : {}),
     count: typeof r.count === "number" ? r.count : sumCopies(designs),
     ...(typeof r.sheet === "number" ? { sheet: r.sheet } : {}),
+    ...(typeof r.request === "number" ? { request: r.request } : {}),
+    ...(typeof r.special_id === "string" ? { specialId: r.special_id } : {}),
     designs,
   };
+}
+
+/** One special request of a placed order: every line it became, together. */
+export interface SpecialRequest<T> {
+  key: string;
+  kind: SpecialKind;
+  /** the product's own name, without the "large sheet 2" its lines add */
+  nameAr: string;
+  nameEn: string;
+  lines: { item: T; spec: OrderItemSpec }[];
+  total: number;
+  waterproof: boolean;
+  note?: string;
+}
+
+/** place_order() names a line "product — large sheet 2"; this is the product. */
+const requestName = (name: string, spec: OrderItemSpec) => {
+  const at = name.lastIndexOf(" — ");
+  return at > 0 && (spec.sheet !== undefined || spec.size !== undefined) ? name.slice(0, at) : name;
+};
+
+/**
+ * An order's lines, with each special request gathered back into one thing.
+ *
+ * A request for three sheets is stored as three lines, so each can be printed
+ * and downloaded by itself; to a person it is one job. Lines carry the number of
+ * their request. In orders placed before they did, sheets follow each other, so
+ * a new request began wherever the sheet count starts again.
+ */
+export function splitSpecialItems<
+  T extends { spec?: OrderItemSpec; nameAr: string; nameEn: string; lineTotal: number; waterproof: boolean; note?: string },
+>(items: T[]): { requests: SpecialRequest<T>[]; rest: T[] } {
+  const requests: SpecialRequest<T>[] = [];
+  const rest: T[] = [];
+  for (const item of items) {
+    const { spec } = item;
+    if (!spec) {
+      rest.push(item);
+      continue;
+    }
+    const open = requests.find(({ lines }) => {
+      const last = lines[lines.length - 1].spec;
+      if (spec.request !== undefined) return last.request === spec.request;
+      return (
+        last.request === undefined &&
+        last.specialId === spec.specialId &&
+        last.sheet !== undefined &&
+        spec.sheet === last.sheet + 1
+      );
+    });
+    if (open) {
+      open.lines.push({ item, spec });
+      open.total += item.lineTotal;
+      open.note ??= item.note;
+    } else {
+      requests.push({
+        key: `${requests.length}`,
+        kind: spec.kind,
+        nameAr: requestName(item.nameAr, spec),
+        nameEn: requestName(item.nameEn, spec),
+        lines: [{ item, spec }],
+        total: item.lineTotal,
+        waterproof: item.waterproof,
+        note: item.note,
+      });
+    }
+  }
+  return { requests, rest };
+}
+
+/** A whole request in words: "2 ورقة كبيرة · 1 ورقة صغيرة · 54 ستكر". */
+export function requestSummary(request: SpecialRequest<unknown>, t: (key: DictKey) => string): string {
+  const specs = request.lines.map((l) => l.spec);
+  if (request.kind === "sticker") {
+    return sheetsSummary(specs.map((s) => ({ size: s.size ?? "large", count: s.count })), t);
+  }
+  const designs = specs.flatMap((s) => s.designs);
+  return specSummary({ kind: request.kind, count: specs.reduce((n, s) => n + s.count, 0), designs }, t);
+}
+
+function sheetsSummary(sheets: { size: PieceSize; count: number }[], t: (key: DictKey) => string): string {
+  const parts = (["large", "small"] as const)
+    .map((s) => ({ s, n: sheets.filter((x) => x.size === s).length }))
+    .filter((x) => x.n > 0)
+    .map((x) => (sheets.length === 1 ? t(SHEET[x.s].labelKey) : `${x.n} ${t(SHEET[x.s].labelKey)}`));
+  const stickers = sheets.reduce((n, s) => n + s.count, 0);
+  return [...parts, `${stickers} ${t("special.unit.stickers")}`].join(" · ");
 }
 
 /**
@@ -251,6 +350,17 @@ export function specSummary(spec: OrderItemSpec, t: (key: DictKey) => string): s
   return parts.join(" · ");
 }
 
+/** One line of a request: "ورقة 2 · صغيرة · 15/15 ستكر", or "3 كبيرة". */
+export function requestLineLabel(spec: OrderItemSpec, t: (key: DictKey) => string): string {
+  if (spec.kind !== "sticker") return specSummary(spec, t);
+  const size = spec.size ?? "large";
+  return [
+    `${t("special.sheet")} ${spec.sheet ?? 1}`,
+    t(MEDAL_SIZE_KEY[size]),
+    `${spec.count}/${SHEET[size].capacity} ${t("special.unit.stickers")}`,
+  ].join(" · ");
+}
+
 /** "×6", or "كبيرة ×3" for a medal: how many of one design to make. */
 export function designMark(design: SpecialDesign, t: (key: DictKey) => string): string {
   const size = design.size ? `${t(MEDAL_SIZE_KEY[design.size])} ` : "";
@@ -263,13 +373,7 @@ export function specialLineSummary(line: SpecialCartLine, t: (key: DictKey) => s
     const designs = line.designs ?? [];
     return specSummary({ kind: line.kind, count: sumCopies(designs), designs }, t);
   }
-  const sheets = line.sheets ?? [];
-  const parts = (["large", "small"] as const)
-    .map((s) => ({ s, n: sheets.filter((x) => x.size === s).length }))
-    .filter((x) => x.n > 0)
-    .map((x) => (sheets.length === 1 ? t(SHEET[x.s].labelKey) : `${x.n} ${t(SHEET[x.s].labelKey)}`));
-  const stickers = sheets.reduce((n, s) => n + sumCopies(s.designs), 0);
-  return [...parts, `${stickers} ${t("special.unit.stickers")}`].join(" · ");
+  return sheetsSummary((line.sheets ?? []).map((s) => ({ size: s.size, count: sumCopies(s.designs) })), t);
 }
 
 /* ------------------------------ Classic fallback -------------------------- */
@@ -300,6 +404,7 @@ export function legacySpecialProducts(pricing: CustomPricing[]): SpecialProduct[
       categoryCodes: [],
       price: p.unitPrice,
       priceSmall: null,
+      pricePerSticker: 0,
       waterproofExtra: p.kind === "brooch" ? null : p.waterproofExtra,
       active: true,
       order: i,

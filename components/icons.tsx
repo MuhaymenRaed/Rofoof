@@ -106,6 +106,29 @@ export const Moon = (p: IconProps) => (
   </Base>
 );
 
+/** Show what a password field holds. */
+export const Eye = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </Base>
+);
+
+export const EyeOff = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16.6 16.6 0 0 1-2.7 3.4M6.3 7.4A16.3 16.3 0 0 0 2.5 12S6 18.5 12 18.5a9.4 9.4 0 0 0 4-.9" />
+    <path d="M10 10.1a2.8 2.8 0 0 0 3.9 3.9M3.5 3.5l17 17" />
+  </Base>
+);
+
+/** A door and an arrow out of it. */
+export const LogOut = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+    <path d="M4 12h10M8 8l-4 4 4 4" />
+  </Base>
+);
+
 export const Search = (p: IconProps) => (
   <Base {...p}>
     <circle cx="11" cy="11" r="7" />

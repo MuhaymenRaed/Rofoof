@@ -217,6 +217,9 @@ export interface Database {
            * docs/product-print-images.sql runs. See Product.printImages.
            */
           print_images?: string[] | null;
+          /** the product's own mp3; absent until the 2026-12-27 SQL has been run */
+          music_url?: string | null;
+          music_title?: string | null;
           color: string;
           category_code: string;
           badge: BadgeType | null;
@@ -256,6 +259,8 @@ export interface Database {
           image_url?: string | null;
           images?: string[];
           print_images?: string[] | null;
+          music_url?: string;
+          music_title?: string;
           color?: string;
           category_code: string;
           badge?: BadgeType | null;
@@ -578,6 +583,8 @@ export interface Database {
           category_codes: string[] | null;
           price: number;
           price_small: number | null;
+          /** absent until the 2026-12-27 SQL has been run */
+          price_per_sticker?: number | null;
           waterproof_extra: number | null;
           is_active: boolean;
           is_deleted: boolean;
@@ -596,6 +603,7 @@ export interface Database {
           category_codes?: string[];
           price: number;
           price_small?: number | null;
+          price_per_sticker?: number | null;
           waterproof_extra?: number | null;
           is_active?: boolean;
           is_deleted?: boolean;
@@ -620,6 +628,11 @@ export interface Database {
           music_url: string;
           music_title: string;
           music_loop: boolean;
+          /** these four are absent until the 2026-12-27 SQL has been run */
+          cover_url?: string | null;
+          intro_active?: boolean | null;
+          intro_url?: string | null;
+          intro_title?: string | null;
           updated_at: string;
         };
         Insert: {
@@ -635,6 +648,10 @@ export interface Database {
           music_url?: string;
           music_title?: string;
           music_loop?: boolean;
+          cover_url?: string;
+          intro_active?: boolean;
+          intro_url?: string;
+          intro_title?: string;
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["section_styles"]["Insert"]>;
@@ -804,6 +821,8 @@ export interface Database {
         Returns: Json;
       };
       dashboard_stats: { Args: Record<string, never>; Returns: Json };
+      /** Service role only: the shop's visits in one read (lib/data/visitors.ts). */
+      visitor_report: { Args: { p_from: string; p_to: string }; Returns: Json };
       admin_customers: {
         Args: { p_limit: number; p_offset: number };
         Returns: Json;

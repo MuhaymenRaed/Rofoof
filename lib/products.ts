@@ -398,6 +398,9 @@ export interface Product {
    * by URL and so survives a reorder.
    */
   printImages: string[];
+  /** the product's own mp3, played while its window is open; absent = none */
+  musicUrl?: string;
+  musicTitle?: string;
   /** accent color — backgrounds/pills are derived from it via color-mix */
   color: string;
   /** primary category (= categories[0]) — kept for compatibility */

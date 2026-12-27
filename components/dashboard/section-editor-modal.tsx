@@ -1,73 +1,23 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
+import { AudioField } from "@/components/dashboard/audio-field";
 import { EditorDialog, Field } from "@/components/dashboard/editor-dialog";
 import { MediaGrid } from "@/components/dashboard/media-grid";
+import { PickFile, RemoveButton } from "@/components/dashboard/pick-file";
 import { SectionHero } from "@/components/sections/section-hero";
 import { lookFor, SnowField } from "@/components/season/snow-field";
+import { RetryImage } from "@/components/ui/retry-image";
 import { Switch } from "@/components/ui/switch";
-import { Snowflake, Sound } from "@/components/icons";
+import { Photo, Snowflake, Sound } from "@/components/icons";
 import { saveSectionStyleAction } from "@/lib/actions/sections";
 import { MAX_PARTICLE_IMAGES, emptySectionStyle, type SectionStyle } from "@/lib/sections";
-import { uploadAudio } from "@/lib/upload-audio";
 import { uploadDisplayImage, uploadImagePair } from "@/lib/upload-image";
 import { toShape } from "@/lib/webp";
 import type { DictKey } from "@/lib/i18n";
 
 const SHAPE_SIZE = 256;
-/** Past this, a track is worth a word about the connections it will play over. */
-const BIG_AUDIO_MB = 3;
-
-/** A hidden file input behind a button that looks like one. */
-function PickFile({
-  accept,
-  onPick,
-  disabled,
-  children,
-}: {
-  accept: string;
-  onPick: (file: File) => void;
-  disabled: boolean;
-  children: ReactNode;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <input
-        ref={input}
-        type="file"
-        accept={accept}
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) onPick(file);
-        }}
-      />
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => input.current?.click()}
-        className="tap rounded-xl border border-line bg-surface px-4 py-2 text-xs font-bold text-ink-2 transition hover:border-brand hover:text-brand disabled:opacity-50"
-      >
-        {children}
-      </button>
-    </>
-  );
-}
-
-function RemoveButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="tap rounded-xl px-3 py-2 text-xs font-bold text-ink-3 transition hover:text-red-500"
-    >
-      {children}
-    </button>
-  );
-}
 
 /** One of the things a page can wear, with its on/off switch beside its name. */
 function Part({
@@ -98,10 +48,74 @@ function Part({
   );
 }
 
+/** One replaceable picture: what is there now, and the two things to do to it. */
+function PictureSlot({
+  title,
+  hint,
+  url,
+  /** what customers see while the admin hasn't set one */
+  fallback,
+  shape,
+  onChange,
+  onBusy,
+}: {
+  title: string;
+  hint: string;
+  url: string;
+  fallback?: string;
+  shape: string;
+  onChange: (url: string) => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const { t } = useCatalog();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const shown = url || fallback;
+
+  async function pick(file: File) {
+    setFailed(false);
+    setBusy(true);
+    onBusy(true);
+    const next = await uploadDisplayImage(file, "sections").catch(() => null);
+    setBusy(false);
+    onBusy(false);
+    if (next) onChange(next);
+    else setFailed(true);
+  }
+
+  return (
+    <div className="flex gap-3.5 rounded-2xl border border-line-2 bg-surface-2/40 p-3.5">
+      <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-xl border border-line-2 bg-surface text-ink-3 ${shape}`}>
+        {shown ? (
+          <RetryImage src={shown} alt="" fill sizes="120px" className={`object-cover ${url ? "" : "opacity-60"}`} />
+        ) : (
+          <Photo size={20} />
+        )}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-extrabold text-ink">{title}</p>
+        <p className="mt-0.5 text-[11px] leading-relaxed text-ink-3">{hint}</p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <PickFile accept="image/*" onPick={pick} disabled={busy}>
+            {t(busy ? "dash.sections.uploading" : url ? "dash.sections.replace" : "dash.sections.image")}
+          </PickFile>
+          {url && !busy && <RemoveButton onClick={() => onChange("")}>{t("dash.sections.remove")}</RemoveButton>}
+        </div>
+        {failed && (
+          <p role="alert" className="mt-2 text-[11px] font-bold text-red-500">
+            {t("dash.media.failed")}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
- * How one page of the shop looks and sounds: its banner, what falls on it and
- * its music. The banner at the top is the page's own, live, with the shapes
- * falling in it — so what is being made is on screen while it is being made.
+ * How one page of the shop looks and sounds: its two pictures, its words, what
+ * falls on it and its music. The banner at the top is the page's own, live, with
+ * the shapes falling in it — so what is being made is on screen while it is
+ * being made. Opens from the dashboard and from the pencil on the page itself.
  */
 export function SectionEditorModal({
   name,
@@ -112,8 +126,9 @@ export function SectionEditorModal({
 }: {
   name: string;
   saved: SectionStyle;
-  /** what the page's banner is built from; null for the home page, whose hero is its own */
-  hero: Omit<ComponentProps<typeof SectionHero>, "code" | "sectionStyle" | "look"> | null;
+  /** what the page's banner is built from; null for the home page, whose hero
+   *  is its own and whose two tracks have a panel of their own */
+  hero: Omit<ComponentProps<typeof SectionHero>, "code" | "sectionStyle" | "look" | "onEdit"> | null;
   onClose: () => void;
   onSaved: (style: SectionStyle) => void;
 }) {
@@ -122,14 +137,10 @@ export function SectionEditorModal({
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<DictKey | null>(null);
   const [pending, startTransition] = useTransition();
-
-  const [imageBusy, setImageBusy] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
-  const [shapesBusy, setShapesBusy] = useState(false);
+  /** files on their way up, by which part they are for */
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const busyWith = (part: string) => (b: boolean) => setBusy((prev) => ({ ...prev, [part]: b }));
   const [opaque, setOpaque] = useState(false);
-  /** 0–1 while a track is on its way up */
-  const [progress, setProgress] = useState<number | null>(null);
-  const [audioNote, setAudioNote] = useState<{ text: string; bad: boolean } | null>(null);
 
   /** Every edit goes through here: an upload finishes onto whatever the draft
    *  has become, and leaving with changes can ask first. */
@@ -146,15 +157,6 @@ export function SectionEditorModal({
     [code, particlesActive, particleImages, siteSettings.season],
   );
 
-  async function pickImage(file: File) {
-    setImageFailed(false);
-    setImageBusy(true);
-    const url = await uploadDisplayImage(file, "sections").catch(() => null);
-    setImageBusy(false);
-    if (url) change({ imageUrl: url });
-    else setImageFailed(true);
-  }
-
   async function uploadShape(file: File): Promise<string | null> {
     const shape = await toShape(file, SHAPE_SIZE);
     if (!shape) return null;
@@ -168,22 +170,6 @@ export function SectionEditorModal({
     if (!res.ok) return null;
     if (shape.opaque) setOpaque(true);
     return res.url;
-  }
-
-  async function pickMusic(file: File) {
-    setAudioNote(null);
-    setProgress(0);
-    const res = await uploadAudio(file, setProgress).catch(
-      () => ({ ok: false, error: "upload_failed" }) as const,
-    );
-    setProgress(null);
-    if (!res.ok) {
-      setAudioNote({ text: t(res.error === "bad_audio" ? "dash.sections.badAudio" : "dash.sections.audioFailed"), bad: true });
-      return;
-    }
-    change({ musicUrl: res.url, musicActive: true });
-    const mb = file.size / 1024 / 1024;
-    if (mb > BIG_AUDIO_MB) setAudioNote({ text: t("dash.sections.audioBig").replace("{n}", mb.toFixed(1)), bad: false });
   }
 
   function save() {
@@ -203,7 +189,7 @@ export function SectionEditorModal({
       title={t("dash.sections.edit").replace("{name}", name)}
       dirty={touched}
       saving={pending}
-      uploading={imageBusy || shapesBusy || progress !== null}
+      uploading={Object.values(busy).some(Boolean)}
       error={error && t(error)}
       saveLabel={t("dash.sections.save")}
       onSave={save}
@@ -217,20 +203,26 @@ export function SectionEditorModal({
             <div inert>
               <SectionHero {...hero} code={code} sectionStyle={draft} look={look} />
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <PickFile accept="image/*" onPick={pickImage} disabled={imageBusy}>
-                {t(draft.imageUrl ? "dash.sections.replace" : "dash.sections.image")}
-              </PickFile>
-              {draft.imageUrl && (
-                <RemoveButton onClick={() => change({ imageUrl: "" })}>{t("dash.sections.remove")}</RemoveButton>
-              )}
-              <p className="min-w-40 flex-1 text-[11px] leading-relaxed text-ink-3">{t("dash.sections.imageHint")}</p>
+
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              <PictureSlot
+                title={t("dash.sections.panel")}
+                hint={t("dash.sections.panelHint")}
+                url={draft.imageUrl}
+                shape="h-20 w-28"
+                onChange={(imageUrl) => change({ imageUrl })}
+                onBusy={busyWith("panel")}
+              />
+              <PictureSlot
+                title={t("dash.sections.cover")}
+                hint={t("dash.sections.coverHint")}
+                url={draft.coverUrl}
+                fallback={hero.sheetArt ? undefined : hero.art?.[0]}
+                shape="h-24 w-[4.5rem]"
+                onChange={(coverUrl) => change({ coverUrl })}
+                onBusy={busyWith("cover")}
+              />
             </div>
-            {imageFailed && (
-              <p role="alert" className="mt-2 text-[11px] font-bold text-red-500">
-                {t("dash.media.failed")}
-              </p>
-            )}
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <Field label={t("dash.sections.titleAr")}>
@@ -274,7 +266,7 @@ export function SectionEditorModal({
                 upload={uploadShape}
                 max={MAX_PARTICLE_IMAGES}
                 shapes
-                onBusy={setShapesBusy}
+                onBusy={busyWith("shapes")}
               />
               {opaque && (
                 <p role="status" className="mt-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
@@ -285,28 +277,31 @@ export function SectionEditorModal({
           )}
         </Part>
 
-        <Part
-          icon={<Sound size={17} />}
-          title={t("dash.sections.music")}
-          hint={t("dash.sections.musicHint")}
-          toggle={
-            draft.musicUrl && (
-              <Switch
-                on={draft.musicActive}
-                onClick={() => change({ musicActive: !draft.musicActive })}
-                label={t("dash.sections.music")}
-              />
-            )
-          }
-        >
-          {draft.musicUrl && (
-            <div className="mb-3 space-y-3.5">
-              {/* Nothing is downloaded until the admin presses play. */}
-              <audio key={draft.musicUrl} src={draft.musicUrl} controls preload="none" className="w-full" />
-              <Field label={t("dash.sections.musicTitle")}>
-                <input value={draft.musicTitle} onChange={(e) => change({ musicTitle: e.target.value })} maxLength={120} className="dash-input" />
-              </Field>
-              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line-2 bg-surface-2/40 p-3">
+        {hero && (
+          <Part
+            icon={<Sound size={17} />}
+            title={t("dash.sections.music")}
+            hint={t("dash.sections.musicHint")}
+            toggle={
+              draft.musicUrl && (
+                <Switch
+                  on={draft.musicActive}
+                  onClick={() => change({ musicActive: !draft.musicActive })}
+                  label={t("dash.sections.music")}
+                />
+              )
+            }
+          >
+            <AudioField
+              track={{ url: draft.musicUrl, title: draft.musicTitle }}
+              onTrack={(musicUrl) =>
+                change(musicUrl ? { musicUrl, musicActive: true } : { musicUrl: "", musicTitle: "", musicActive: false })
+              }
+              onTitle={(musicTitle) => change({ musicTitle })}
+              onBusy={busyWith("music")}
+            />
+            {draft.musicUrl && (
+              <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line-2 bg-surface-2/40 p-3">
                 <span>
                   <span className="block text-[13px] font-semibold text-ink">{t("dash.sections.loop")}</span>
                   <span className="mt-0.5 block text-[11px] text-ink-3">{t("dash.sections.loopHint")}</span>
@@ -318,47 +313,9 @@ export function SectionEditorModal({
                   className="h-5 w-5 shrink-0"
                 />
               </label>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <PickFile accept="audio/mpeg,.mp3" onPick={pickMusic} disabled={progress !== null}>
-              {t(draft.musicUrl ? "dash.sections.replace" : "dash.sections.audio")}
-            </PickFile>
-            {draft.musicUrl && progress === null && (
-              <RemoveButton
-                onClick={() => {
-                  setAudioNote(null);
-                  change({ musicUrl: "", musicTitle: "", musicActive: false });
-                }}
-              >
-                {t("dash.sections.remove")}
-              </RemoveButton>
             )}
-            {progress !== null && (
-              <span
-                role="progressbar"
-                aria-label={t("dash.sections.uploading")}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(progress * 100)}
-                className="h-2 min-w-32 flex-1 overflow-hidden rounded-full bg-surface-3"
-              >
-                <span
-                  className="block h-full origin-left rounded-full bg-brand transition-transform duration-200 rtl:origin-right"
-                  style={{ transform: `scaleX(${progress})` }}
-                />
-              </span>
-            )}
-          </div>
-          {audioNote && (
-            <p
-              role={audioNote.bad ? "alert" : "status"}
-              className={`mt-2 text-[11px] font-bold ${audioNote.bad ? "text-red-500" : "text-amber-700 dark:text-amber-400"}`}
-            >
-              {audioNote.text}
-            </p>
-          )}
-        </Part>
+          </Part>
+        )}
       </div>
     </EditorDialog>
   );

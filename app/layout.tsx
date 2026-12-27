@@ -201,8 +201,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                     purpose: nothing between it and <body> may create a
                     stacking context, or the snow would paint over the page. */}
                 <SeasonLayer />
-                {/* Bottom padding clears the floating phone tab bar */}
-                <div className="tabbar-clearance flex min-h-screen flex-col">
+                <div className="flex min-h-screen flex-col">
                   <InstallPrompt />
                   <Ticker />
                   <Header />

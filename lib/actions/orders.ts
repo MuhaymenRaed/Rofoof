@@ -22,7 +22,7 @@ import {
   sendOrderCancelledTelegramNotification,
 } from "@/lib/telegram";
 import { translate } from "@/lib/i18n";
-import { parseSpec, specSummary } from "@/lib/special";
+import { parseSpec, requestSummary, splitSpecialItems } from "@/lib/special";
 import type { OrderStatusDb } from "@/lib/supabase/types";
 import type { Order } from "@/lib/products";
 
@@ -67,21 +67,31 @@ async function getOrderMoney(code: string): Promise<{
 }
 
 /**
- * A special order's lines in words, for the shop's alert. Read back from the
- * order rather than rebuilt from the request, so it says what was recorded.
+ * An order's special requests in words, one line each, for the shop's alert.
+ * Read back from the order rather than rebuilt from the request, so it says what
+ * was recorded.
  * Never fatal: an alert without them is still an alert.
  */
 async function getSpecialLines(code: string): Promise<string[]> {
   try {
     const { data } = await createAdminClient()
       .from("orders")
-      .select("order_items(name_ar_snapshot, custom_spec)")
+      .select("order_items(name_ar_snapshot, waterproof, custom_spec)")
       .eq("code", code)
-      .maybeSingle<{ order_items: { name_ar_snapshot: string; custom_spec: unknown }[] }>();
-    return (data?.order_items ?? []).flatMap((i) => {
-      const spec = parseSpec(i.custom_spec);
-      return spec ? [`${i.name_ar_snapshot}: ${specSummary(spec, (k) => translate(k, "ar"))}`] : [];
-    });
+      .maybeSingle<{ order_items: { name_ar_snapshot: string; waterproof: boolean; custom_spec: unknown }[] }>();
+    const t = (k: Parameters<typeof translate>[0]) => translate(k, "ar");
+    const { requests } = splitSpecialItems(
+      (data?.order_items ?? []).map((i) => ({
+        spec: parseSpec(i.custom_spec) ?? undefined,
+        nameAr: i.name_ar_snapshot,
+        nameEn: i.name_ar_snapshot,
+        lineTotal: 0,
+        waterproof: i.waterproof,
+      })),
+    );
+    return requests.map(
+      (r) => `${r.nameAr}: ${requestSummary(r, t)}${r.waterproof ? ` · ${t("badge.waterproof")}` : ""}`,
+    );
   } catch {
     return [];
   }

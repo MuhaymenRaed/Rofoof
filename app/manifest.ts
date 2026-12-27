@@ -17,7 +17,9 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     orientation: "portrait",
     background_color: "#F7F3EE",
-    theme_color: "#E8321A",
+    // Android paints the strip behind its own buttons with this, right under the
+    // footer, so it is the footer's white rather than the brand red.
+    theme_color: "#FFFFFF",
     dir: "rtl",
     lang: "ar",
     categories: ["shopping", "lifestyle"],

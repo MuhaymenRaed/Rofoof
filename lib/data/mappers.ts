@@ -122,6 +122,8 @@ export function mapProduct(row: ProductRowWithFandoms): Product {
     // docs/product-print-images.sql hasn't run, which is "no print files", and
     // every print control in the dashboard simply has nothing to show yet.
     printImages: row.print_images ?? [],
+    // Only where there is one: this list is on every page, for every shopper.
+    ...(row.music_url ? { musicUrl: row.music_url, ...(row.music_title ? { musicTitle: row.music_title } : {}) } : {}),
     color: row.color,
     category: (categories[0] ?? row.category_code) as Category,
     categories,

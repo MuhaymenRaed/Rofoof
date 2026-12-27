@@ -301,7 +301,7 @@ export function NotificationsView({
                       <p className="text-[11px] font-semibold text-ink-3">
                         {who ? who.name || t("dash.customerUnnamed") : t("dash.notif.everyone")}
                         {lang === "ar" ? "، " : ", "}
-                        {new Date(message.at).toLocaleDateString(lang === "ar" ? "ar-IQ" : "en-GB", { day: "numeric", month: "long" })}
+                        {new Date(message.at).toLocaleDateString(lang === "ar" ? "ar-IQ-u-nu-latn" : "en-GB", { day: "numeric", month: "long" })}
                       </p>
                       <ConfirmButton
                         icon={<Undo size={14} />}

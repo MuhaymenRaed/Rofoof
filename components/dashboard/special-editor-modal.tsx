@@ -10,7 +10,8 @@ import { CUSTOM_TYPE_ICON, Check } from "@/components/icons";
 import { saveSpecialProductAction } from "@/lib/actions/special";
 import { toAsciiDigits } from "@/lib/contact";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
-import { KIND_KEY, SPECIAL_KINDS, type SpecialKind, type SpecialProduct } from "@/lib/special";
+import { formatPrice } from "@/lib/format";
+import { KIND_KEY, SHEET, sheetPrice, SPECIAL_KINDS, type SpecialKind, type SpecialProduct } from "@/lib/special";
 import { uploadDisplayImage } from "@/lib/upload-image";
 import type { DictKey } from "@/lib/i18n";
 
@@ -20,7 +21,7 @@ const MAX_SAMPLES = 12;
 const PRICE_KEY: Record<SpecialKind, DictKey> = {
   sticker: "dash.special.priceLarge",
   brooch: "dash.special.pricePiece",
-  medal: "dash.special.pricePiece",
+  medal: "dash.special.priceMedal",
   poster: "dash.special.priceImage",
 };
 
@@ -28,6 +29,34 @@ const digits = (v: string) => toAsciiDigits(v).replace(/\D/g, "").slice(0, 8);
 const toPrice = (v: string) => (v === "" ? null : Number(v));
 
 const uploadSample = (file: File) => uploadDisplayImage(file, "special");
+
+/** One amount of money: digits only, whichever keyboard they come from. */
+function PriceField({
+  label,
+  hint,
+  value,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  placeholder?: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <Field label={label} hint={hint}>
+      <input
+        value={value}
+        onChange={(e) => onChange(digits(e.target.value))}
+        inputMode="numeric"
+        dir="ltr"
+        placeholder={placeholder}
+        className="dash-input text-start font-bold"
+      />
+    </Field>
+  );
+}
 
 /**
  * Create or edit one special product. Opens from the /special page and from the
@@ -56,6 +85,7 @@ export function SpecialEditorModal({
   const [codes, setCodes] = useState<string[]>(product?.categoryCodes ?? []);
   const [price, setPrice] = useState(product ? String(product.price) : "");
   const [priceSmall, setPriceSmall] = useState(product?.priceSmall != null ? String(product.priceSmall) : "");
+  const [perSticker, setPerSticker] = useState(product?.pricePerSticker ? String(product.pricePerSticker) : "");
   const [waterproof, setWaterproof] = useState(product?.waterproofExtra != null ? String(product.waterproofExtra) : "");
   const [active, setActive] = useState(product?.active ?? true);
 
@@ -71,9 +101,18 @@ export function SpecialEditorModal({
     set(v);
   };
 
+  // Every price the customer can be charged, as it will be saved.
+  const sized = kind === "sticker" || kind === "medal";
+  const prices = {
+    price: toPrice(price) ?? 0,
+    priceSmall: sized ? toPrice(priceSmall) : null,
+    pricePerSticker: kind === "sticker" ? (toPrice(perSticker) ?? 0) : 0,
+    waterproofExtra: toPrice(waterproof),
+  };
+
   function save() {
     if (!nameAr.trim()) return setError("dash.special.needName");
-    if (!toPrice(price)) return setError("dash.special.needPrice");
+    if (!prices.price && !prices.pricePerSticker) return setError("dash.special.needPrice");
     setError(null);
     startTransition(async () => {
       const res = await saveSpecialProductAction({
@@ -85,9 +124,7 @@ export function SpecialEditorModal({
         descriptionEn: descriptionEn.trim(),
         samples,
         categoryCodes: codes,
-        price: toPrice(price)!,
-        priceSmall: kind === "sticker" ? toPrice(priceSmall) : null,
-        waterproofExtra: toPrice(waterproof),
+        ...prices,
         active,
       });
       if (!res.ok) {
@@ -107,9 +144,7 @@ export function SpecialEditorModal({
     descriptionEn: descriptionEn || descriptionAr,
     samples,
     categoryCodes: codes,
-    price: toPrice(price) ?? 0,
-    priceSmall: kind === "sticker" ? toPrice(priceSmall) : null,
-    waterproofExtra: toPrice(waterproof),
+    ...prices,
     active,
     order: 0,
     createdAt: "",
@@ -202,32 +237,55 @@ export function SpecialEditorModal({
             />
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t(PRICE_KEY[kind])}>
-              <input value={price} onChange={(e) => change(setPrice)(digits(e.target.value))} inputMode="numeric" dir="ltr" className="dash-input text-start font-bold" />
-            </Field>
-            {kind === "sticker" && (
-              <Field label={t("dash.special.priceSmall")}>
-                <input
+          <section className="rounded-2xl border border-line-2 bg-surface-2/40 p-4">
+            <h3 className="text-[13px] font-extrabold text-ink">{t("dash.special.prices")}</h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <PriceField label={t(PRICE_KEY[kind])} value={price} onChange={change(setPrice)} />
+              {sized && (
+                <PriceField
+                  label={t(kind === "sticker" ? "dash.special.priceSmall" : "dash.special.priceMedalSmall")}
                   value={priceSmall}
-                  onChange={(e) => change(setPriceSmall)(digits(e.target.value))}
-                  inputMode="numeric"
-                  dir="ltr"
                   placeholder={price}
-                  className="dash-input text-start font-bold"
+                  onChange={change(setPriceSmall)}
                 />
-              </Field>
-            )}
-            <Field label={t("dash.special.waterproof")} hint={t("dash.special.waterproofHint")}>
-              <input
+              )}
+              {kind === "sticker" && (
+                <PriceField
+                  label={t("dash.special.perSticker")}
+                  hint={t("dash.special.perStickerHint")}
+                  value={perSticker}
+                  placeholder="0"
+                  onChange={change(setPerSticker)}
+                />
+              )}
+              <PriceField
+                label={t("dash.special.waterproof")}
+                hint={t("dash.special.waterproofHint")}
                 value={waterproof}
-                onChange={(e) => change(setWaterproof)(digits(e.target.value))}
-                inputMode="numeric"
-                dir="ltr"
-                className="dash-input text-start font-bold"
+                onChange={change(setWaterproof)}
               />
-            </Field>
-          </div>
+            </div>
+            {/* What those numbers come to, before anyone is charged them. */}
+            {kind === "sticker" && (prices.price > 0 || prices.pricePerSticker > 0) && (
+              <div className="mt-4 border-t border-line-2 pt-3">
+                <p className="text-[11px] font-bold text-ink-3">{t("dash.special.example")}</p>
+                <dl className="mt-1.5 space-y-1 text-[13px] font-semibold text-ink-2">
+                  {(["large", "small"] as const).map((size) => (
+                    <div key={size} className="flex items-baseline justify-between gap-3">
+                      <dt>
+                        {t("dash.special.exampleSheet")
+                          .replace("{sheet}", t(SHEET[size].labelKey))
+                          .replace("{n}", String(SHEET[size].capacity))}
+                      </dt>
+                      <dd className="font-extrabold tabular-nums text-ink">
+                        {formatPrice(sheetPrice(prices, size, false, SHEET[size].capacity), lang)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+          </section>
 
           {themes.length > 0 && (
             <div>
