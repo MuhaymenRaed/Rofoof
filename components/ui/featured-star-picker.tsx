@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { Star, Check } from "@/components/icons";
 import { toggleProductInGroupAction } from "@/lib/actions/featured";
@@ -17,7 +16,6 @@ import { toggleProductInGroupAction } from "@/lib/actions/featured";
  */
 export function FeaturedStarPicker({ productId }: { productId: string }) {
   const { t, lang, featuredGroups } = useCatalog();
-  const router = useRouter();
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   const [open, setOpen] = useState(false);
@@ -79,9 +77,7 @@ export function FeaturedStarPicker({ productId }: { productId: string }) {
           else back.add(groupId);
           return back;
         });
-        return;
       }
-      router.refresh();
     });
   }
 

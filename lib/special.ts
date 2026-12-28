@@ -1,12 +1,12 @@
 import type { DictKey } from "./i18n";
-import type { ClassicCustomType, CustomPricing } from "./products";
 
 /**
  * Special orders — the shop's custom products (docs/special-orders.sql).
  *
- * Each one is a card the admin made: a kind, sample photos, a description and a
- * price. The customer opens it, adds their own designs on those terms, and the
- * whole request goes to checkout with everything else in the basket.
+ * Each one is a card the admin made: a kind, a picture, the sizes it comes in and
+ * a price. The customer opens it, adds their own designs on those terms, and the
+ * whole request goes to checkout with everything else in the basket. The shop
+ * keeps a handful of general ones, one per kind, rather than one per theme.
  *
  * Every rule here is mirrored in place_order(), which prices and validates the
  * request again from special_products. Nothing the browser computes is trusted;
@@ -14,11 +14,29 @@ import type { ClassicCustomType, CustomPricing } from "./products";
  * charged.
  */
 
-export const SPECIAL_KINDS = ["sticker", "brooch", "medal", "poster"] as const;
+export const SPECIAL_KINDS = ["sticker", "brooch", "medal", "poster", "disc", "other"] as const;
 export type SpecialKind = (typeof SPECIAL_KINDS)[number];
 
-/** Sticker sheets and medals both come in two sizes, large and small. */
 export type PieceSize = "large" | "small";
+
+/**
+ * The sizes a product is sold in, as the admin chose them: both, or one. For
+ * stickers one size is a sheet, so it says which; anything else sold in one
+ * size is "large" and simply has no size to pick. "" is a product nobody has
+ * chosen for yet.
+ */
+export const SIZE_CHOICES = ["", "both", "large", "small"] as const;
+export type SizeChoice = (typeof SIZE_CHOICES)[number];
+
+type Sized = Pick<SpecialProduct, "kind" | "sizes">;
+
+/** Large and small, each with a price of its own. place_order() asks the same. */
+export const hasTwoSizes = ({ kind, sizes }: Sized) =>
+  sizes === "both" || (sizes === "" && (kind === "sticker" || kind === "brooch"));
+
+/** The sheets a sticker product offers: one of them, or both. */
+export const sheetSizes = (p: Sized): PieceSize[] =>
+  hasTwoSizes(p) ? ["large", "small"] : [p.sizes === "small" ? "small" : "large"];
 
 export interface SpecialProduct {
   id: string;
@@ -27,32 +45,34 @@ export interface SpecialProduct {
   nameEn: string;
   descriptionAr: string;
   descriptionEn: string;
-  /** the admin's sample photos; the first is the card's cover */
+  /** the card's picture is the first; the order window shows none of them */
   samples: string[];
-  /** theme categories, for the filters */
+  /** theme categories from when the page had filters; kept as they are */
   categoryCodes: string[];
-  /** per piece — for stickers per LARGE sheet, for medals per LARGE one */
+  sizes: SizeChoice;
+  /** per piece, or per large one / large sheet where there are two sizes */
   price: number;
-  /** per SMALL sheet or SMALL medal; null = same as the large one */
+  /** per small one / small sheet; null = same as the large one */
   priceSmall: number | null;
   /** added for every sticker on a sheet; 0 = the count never changes the price */
   pricePerSticker: number;
   /** added per piece / per sheet; null = waterproof isn't offered */
   waterproofExtra: number | null;
+  /** plays while this product's window is open; "" = none */
+  musicUrl: string;
+  musicTitle: string;
+  /** how loud, 5 to 100 */
+  musicVolume: number;
   active: boolean;
   order: number;
   createdAt: string;
-  /**
-   * One of the classic custom requests, shown while the shop has no special
-   * product of its own (before the migration, or before the admin makes one).
-   * It is ordered the old way, per image, through place_order's original path,
-   * so customers can always order a custom design.
-   */
-  legacy?: boolean;
 }
 
 /** The part of a product that decides what a request costs. */
-export type SpecialPricing = Pick<SpecialProduct, "price" | "priceSmall" | "pricePerSticker" | "waterproofExtra">;
+export type SpecialPricing = Pick<
+  SpecialProduct,
+  "kind" | "sizes" | "price" | "priceSmall" | "pricePerSticker" | "waterproofExtra"
+>;
 
 /** What each sheet size holds and needs, and how its preview is laid out. */
 export const SHEET: Record<
@@ -63,34 +83,35 @@ export const SHEET: Record<
   small: { capacity: 15, min: 5, cols: 3, rows: 5, labelKey: "special.sheet.small" },
 };
 
-export const MEDAL_SIZE_KEY: Record<PieceSize, DictKey> = {
-  large: "special.medal.large",
-  small: "special.medal.small",
-};
+/** A size in words. Arabic agrees with the thing: ورقة كبيرة، بروش كبير. */
+export const sizeKey = (kind: SpecialKind, size: PieceSize): DictKey =>
+  kind === "brooch" || kind === "poster" ? `special.brooch.${size}` : `special.size.${size}`;
 
 export const KIND_KEY: Record<SpecialKind, DictKey> = {
   sticker: "special.kind.sticker",
   brooch: "special.kind.brooch",
   medal: "special.kind.medal",
   poster: "special.kind.poster",
+  disc: "special.kind.disc",
+  other: "special.kind.other",
 };
 
-/** The window's title, by kind: "Order your custom stickers", … */
+/** An invitation, by kind: "Order your custom stickers", … */
 export const TITLE_KEY: Record<SpecialKind, DictKey> = {
   sticker: "special.title.sticker",
   brooch: "special.title.brooch",
   medal: "special.title.medal",
   poster: "special.title.poster",
+  disc: "special.title.disc",
+  other: "special.title.other",
 };
 
 /** Most sheets one request can hold, and most designs/copies of anything. */
 export const MAX_SHEETS = 10;
 export const MAX_DESIGNS = 60;
 export const MAX_COPIES = 30;
-/** The classic sticker request's minimum, still enforced on the old path. */
-export const LEGACY_MIN_STICKERS = 10;
 
-/** One uploaded design and how many of it, with a size for medals. */
+/** One uploaded design and how many of it, with a size where there are two. */
 export interface SpecialDesign {
   url: string;
   copies: number;
@@ -116,7 +137,7 @@ export interface SpecialCartLine {
   note: string;
   /** stickers: one entry per sheet */
   sheets?: SpecialSheet[];
-  /** brooches, medals, posters */
+  /** everything else */
   designs?: SpecialDesign[];
   /**
    * The whole request's price, named by an admin instead of worked out. Only
@@ -153,6 +174,20 @@ export function fillSheet<T extends { copies: number }>(designs: T[], size: Piec
   });
 }
 
+/**
+ * Put new designs on a sheet. One that is already full makes room by taking
+ * copies from whichever design has the most, so the new picture shows up where
+ * it was added. There has to be a place for every design to begin with.
+ */
+export function addToSheet<T extends { copies: number }>(designs: T[], added: T[], size: PieceSize): T[] {
+  const next = [...designs, ...added];
+  for (let over = sumCopies(next) - SHEET[size].capacity; over > 0; over--) {
+    const most = next.reduce((m, d, i) => (d.copies > next[m].copies ? i : m), 0);
+    next[most] = { ...next[most], copies: next[most].copies - 1 };
+  }
+  return next;
+}
+
 /** The large or the small price: a blank small one means "same as large". */
 const sizePrice = (p: SpecialPricing, size: PieceSize) =>
   size === "small" ? (p.priceSmall ?? p.price) : p.price;
@@ -162,19 +197,23 @@ export function sheetPrice(p: SpecialPricing, size: PieceSize, waterproof: boole
   return sizePrice(p, size) + p.pricePerSticker * count + (waterproof ? (p.waterproofExtra ?? 0) : 0);
 }
 
-/** Price of one brooch, medal or poster. Only medals come in two sizes. */
+/** Price of one piece, at the size it is made in if the product has two. */
 export function piecePrice(p: SpecialPricing, waterproof: boolean, size: PieceSize = "large"): number {
-  return sizePrice(p, size) + (waterproof ? (p.waterproofExtra ?? 0) : 0);
+  return sizePrice(p, hasTwoSizes(p) ? size : "large") + (waterproof ? (p.waterproofExtra ?? 0) : 0);
 }
 
 /** The cheapest thing on the card, and whether anything on it costs more. */
 export function priceRange(p: SpecialProduct): { from: number; ranged: boolean } {
-  if (p.legacy || (p.kind !== "sticker" && p.kind !== "medal")) return { from: p.price, ranged: false };
   const each =
     p.kind === "sticker"
-      ? (["large", "small"] as const).map((s) => sheetPrice(p, s, false, SHEET[s].min))
-      : [p.price, p.priceSmall ?? p.price];
-  return { from: Math.min(...each), ranged: each[0] !== each[1] || (p.kind === "sticker" && p.pricePerSticker > 0) };
+      ? sheetSizes(p).map((s) => sheetPrice(p, s, false, SHEET[s].min))
+      : hasTwoSizes(p)
+        ? [p.price, p.priceSmall ?? p.price]
+        : [p.price];
+  return {
+    from: Math.min(...each),
+    ranged: new Set(each).size > 1 || (p.kind === "sticker" && p.pricePerSticker > 0),
+  };
 }
 export const lowestSpecialPrice = (p: SpecialProduct) => priceRange(p).from;
 
@@ -187,8 +226,20 @@ export function specialLineTotal(line: SpecialCartLine, p: SpecialPricing | unde
       0,
     );
   }
-  return (line.designs ?? []).reduce((s, d) => s + piecePrice(p, line.waterproof, d.size) * d.copies, 0);
+  return soldDesigns(line, p).reduce((s, d) => s + piecePrice(p, line.waterproof, d.size) * d.copies, 0);
 }
+
+/**
+ * A basket line's designs at the size each is sold in today. The basket can be
+ * older than the admin's choice of sizes: where there are two, a design without
+ * one is large; where there is one, a size left on a design means nothing.
+ */
+export const soldDesigns = (line: SpecialCartLine, p: Sized | undefined): SpecialDesign[] =>
+  (line.designs ?? []).map(({ url, copies, size }) => ({
+    url,
+    copies,
+    ...(!p ? (size ? { size } : {}) : hasTwoSizes(p) ? { size: size ?? "large" } : {}),
+  }));
 
 /** What the basket badge counts: sheets for stickers, pieces for the rest. */
 export function specialLineUnits(line: SpecialCartLine): number {
@@ -315,7 +366,7 @@ export function requestSummary(request: SpecialRequest<unknown>, t: (key: DictKe
     return sheetsSummary(specs.map((s) => ({ size: s.size ?? "large", count: s.count })), t);
   }
   const designs = specs.flatMap((s) => s.designs);
-  return specSummary({ kind: request.kind, count: specs.reduce((n, s) => n + s.count, 0), designs }, t);
+  return piecesSummary({ kind: request.kind, count: specs.reduce((n, s) => n + s.count, 0), designs }, t);
 }
 
 function sheetsSummary(sheets: { size: PieceSize; count: number }[], t: (key: DictKey) => string): string {
@@ -328,87 +379,52 @@ function sheetsSummary(sheets: { size: PieceSize; count: number }[], t: (key: Di
 }
 
 /**
- * A line's spec in words: "24 ستكر · 5 تصميم", "3 كبيرة · 2 صغيرة",
- * "5 قطعة · 3 تصميم". Shared by the order card, the board, WhatsApp and the
- * shop's alert so everyone reads the same order. A sheet's size isn't repeated
- * here: place_order() already wrote it into the line's name.
+ * Anything but stickers in words: "كبير ×3 · صغير ×2 · 4 تصميم", or "5 قطعة"
+ * where nothing has a size. Shared by the order card, the board, WhatsApp and
+ * the shop's alert so everyone reads the same order. It goes by the sizes on
+ * the designs: a product's sizes can change after it was bought.
  */
-export function specSummary(spec: OrderItemSpec, t: (key: DictKey) => string): string {
-  const parts: string[] = [];
-  if (spec.kind === "medal") {
-    for (const s of ["large", "small"] as const) {
-      const n = sumCopies(spec.designs.filter((d) => d.size === s));
-      if (n > 0) parts.push(`${n} ${t(MEDAL_SIZE_KEY[s])}`);
-    }
-  }
-  if (parts.length === 0) {
-    parts.push(
-      `${spec.count} ${t(spec.kind === "sticker" ? "special.unit.stickers" : "special.unit.pieces")}`,
-    );
-  }
-  if (spec.designs.length > 1) parts.push(`${spec.designs.length} ${t("custom.designsCount")}`);
-  return parts.join(" · ");
+function piecesSummary(
+  { kind, count, designs }: Pick<OrderItemSpec, "kind" | "count" | "designs">,
+  t: (key: DictKey) => string,
+): string {
+  const sized = (["large", "small"] as const)
+    .map((s) => ({ s, n: sumCopies(designs.filter((d) => d.size === s)) }))
+    .filter((x) => x.n > 0);
+  const rest = count - sized.reduce((n, x) => n + x.n, 0);
+  return [
+    ...sized.map((x) => `${t(sizeKey(kind, x.s))} ×${x.n}`),
+    ...(rest > 0 ? [`${rest} ${t("special.unit.pieces")}`] : []),
+    ...(designs.length > 1 ? [`${designs.length} ${t("custom.designsCount")}`] : []),
+  ].join(" · ");
 }
 
-/** One line of a request: "ورقة 2 · صغيرة · 15/15 ستكر", or "3 كبيرة". */
+/** One line of a request: "ورقة 2 · صغيرة · 15/15 ستكر", or "كبير ×3". */
 export function requestLineLabel(spec: OrderItemSpec, t: (key: DictKey) => string): string {
-  if (spec.kind !== "sticker") return specSummary(spec, t);
+  if (spec.kind !== "sticker") return piecesSummary(spec, t);
   const size = spec.size ?? "large";
   return [
     `${t("special.sheet")} ${spec.sheet ?? 1}`,
-    t(MEDAL_SIZE_KEY[size]),
+    t(sizeKey("sticker", size)),
     `${spec.count}/${SHEET[size].capacity} ${t("special.unit.stickers")}`,
   ].join(" · ");
 }
 
-/** "×6", or "كبيرة ×3" for a medal: how many of one design to make. */
-export function designMark(design: SpecialDesign, t: (key: DictKey) => string): string {
-  const size = design.size ? `${t(MEDAL_SIZE_KEY[design.size])} ` : "";
+/** "×6", or "كبير ×3" for a brooch: how many of one design to make. */
+export function designMark(kind: SpecialKind, design: SpecialDesign, t: (key: DictKey) => string): string {
+  const size = design.size ? `${t(sizeKey(kind, design.size))} ` : "";
   return `${size}×${design.copies}`;
 }
 
 /** A basket line in words: "2 ورقة كبيرة · 1 ورقة صغيرة · 54 ستكر". */
-export function specialLineSummary(line: SpecialCartLine, t: (key: DictKey) => string): string {
+export function specialLineSummary(
+  line: SpecialCartLine,
+  t: (key: DictKey) => string,
+  product: SpecialProduct | undefined,
+): string {
   if (line.kind !== "sticker") {
-    const designs = line.designs ?? [];
-    return specSummary({ kind: line.kind, count: sumCopies(designs), designs }, t);
+    const designs = soldDesigns(line, product);
+    return piecesSummary({ kind: line.kind, count: sumCopies(designs), designs }, t);
   }
   return sheetsSummary((line.sheets ?? []).map((s) => ({ size: s.size, count: sumCopies(s.designs) })), t);
-}
-
-/* ------------------------------ Classic fallback -------------------------- */
-
-const LEGACY_NAMES: Record<ClassicCustomType, { ar: string; en: string }> = {
-  sticker: { ar: "ستكرات بتصميمك", en: "Your own stickers" },
-  brooch: { ar: "بروشات بتصميمك", en: "Your own brooches" },
-  poster: { ar: "بوسترات بتصميمك", en: "Your own posters" },
-};
-
-/**
- * The three classic custom requests, as cards. What /special offers until the
- * admin has a product of their own — priced from custom_pricing exactly as the
- * old pop-up was.
- */
-export function legacySpecialProducts(pricing: CustomPricing[]): SpecialProduct[] {
-  return pricing
-    // A row this version doesn't know is not something it can offer.
-    .filter((p) => p.kind in LEGACY_NAMES)
-    .map((p, i) => ({
-      id: `legacy-${p.kind}`,
-      kind: p.kind,
-      nameAr: LEGACY_NAMES[p.kind].ar,
-      nameEn: LEGACY_NAMES[p.kind].en,
-      descriptionAr: "",
-      descriptionEn: "",
-      samples: [],
-      categoryCodes: [],
-      price: p.unitPrice,
-      priceSmall: null,
-      pricePerSticker: 0,
-      waterproofExtra: p.kind === "brooch" ? null : p.waterproofExtra,
-      active: true,
-      order: i,
-      createdAt: "",
-      legacy: true,
-    }));
 }

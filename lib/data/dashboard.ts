@@ -280,15 +280,38 @@ const EMPTY_AUDIENCE: AudienceStats = {
 };
 
 /**
- * How many visitor ids are pulled back to count the distinct ones.
+ * Visits and the distinct browsers behind them, counted in the database by the
+ * visitors report's own function: a busy month is more rows than the API hands
+ * over at once, and the two screens can't disagree.
  *
- * PostgREST has no COUNT(DISTINCT), so the ids come back and a Set does the
- * counting. One row is written per page per session, so a busy month for this
- * shop is a few thousand — well inside this. Past the cap the visitor figure
- * becomes a floor rather than a total; `visits` stays exact either way, because
- * that one is a count header and never fetches rows.
+ * A database without that function (docs/00-RUN-THIS.sql) still gets an answer:
+ * `visits` is exact there too, being a count header, while `visitors` is a floor
+ * once the period holds more rows than one read returns.
  */
-const VISITOR_SCAN_CAP = 10000;
+async function countVisits(
+  supabase: ReturnType<typeof createAdminClient>,
+  fromIso: string,
+  toIso: string,
+): Promise<{ visits: number; visitors: number }> {
+  const report = await supabase.rpc("visitor_report", { p_from: fromIso, p_to: toIso });
+  if (!report.error && report.data) {
+    const d = report.data as { visits?: number; visitors?: number };
+    return { visits: Number(d.visits ?? 0), visitors: Number(d.visitors ?? 0) };
+  }
+
+  const { count, error } = await supabase
+    .from("page_views")
+    .select("id", { count: "exact", head: true })
+    .gte("created_at", fromIso)
+    .lte("created_at", toIso);
+  if (error || !count) return { visits: 0, visitors: 0 };
+  const { data } = await supabase
+    .from("page_views")
+    .select("visitor_id")
+    .gte("created_at", fromIso)
+    .lte("created_at", toIso);
+  return { visits: count, visitors: new Set((data ?? []).map((r) => r.visitor_id)).size };
+}
 
 /**
  * Audience figures for a period: new accounts, total accounts, visits and
@@ -299,9 +322,7 @@ const VISITOR_SCAN_CAP = 10000;
  * as well as an insert policy would mean every visitor could read the shop's
  * traffic. Going around RLS here keeps the table write-only to the public.
  *
- * Every figure degrades to 0 on its own rather than failing the panel: until
- * docs/visit-tracking.sql has been run the table rejects writes, so the visit
- * numbers are legitimately zero and the client numbers still work.
+ * Every figure degrades to 0 on its own rather than failing the panel.
  */
 export async function getAudienceStats(
   fromIso: string,
@@ -310,32 +331,14 @@ export async function getAudienceStats(
   try {
     const supabase = createAdminClient();
 
-    const [newClientsRes, visitsRes] = await Promise.all([
+    const [newClientsRes, { visits, visitors }] = await Promise.all([
       supabase
         .from("profiles")
         .select("id", { count: "exact", head: true })
         .gte("created_at", fromIso)
         .lte("created_at", toIso),
-      supabase
-        .from("page_views")
-        .select("id", { count: "exact", head: true })
-        .gte("created_at", fromIso)
-        .lte("created_at", toIso),
+      countVisits(supabase, fromIso, toIso),
     ]);
-
-    const visits = visitsRes.error ? 0 : visitsRes.count ?? 0;
-
-    // Only worth a second round trip when something was actually recorded.
-    let visitors = 0;
-    if (visits > 0) {
-      const { data } = await supabase
-        .from("page_views")
-        .select("visitor_id")
-        .gte("created_at", fromIso)
-        .lte("created_at", toIso)
-        .limit(VISITOR_SCAN_CAP);
-      visitors = new Set((data ?? []).map((r) => r.visitor_id)).size;
-    }
 
     return {
       newClients: newClientsRes.error ? 0 : newClientsRes.count ?? 0,
@@ -715,6 +718,7 @@ export async function getPrintMasters(): Promise<Record<string, string>> {
   const { data, error } = await supabase
     .from("products")
     .select("images, print_images")
+    .filter("print_images", "neq", "{}")
     .eq("is_deleted", false);
 
   if (error || !data) {

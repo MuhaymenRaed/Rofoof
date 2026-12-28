@@ -2,8 +2,8 @@
 
 import { requireAdmin } from "@/lib/auth/dal";
 import { toAsciiDigits } from "@/lib/contact";
-import { getVisitorReport, type VisitorReportResult } from "@/lib/data/visitors";
-import { REPORT_PERIODS, type ReportPeriod } from "@/lib/visitors";
+import { getShopReport, type ShopReportResult } from "@/lib/data/visitors";
+import { isDay } from "@/lib/visitors";
 import {
   getCustomers,
   getRangeStats,
@@ -18,10 +18,10 @@ export async function loadMoreCustomersAction(offset: number, search = ""): Prom
   return getCustomers(offset, 30, toAsciiDigits(String(search)).slice(0, 60));
 }
 
-/** The visitors report for the last 7, 30 or 90 days. */
-export async function loadVisitorReportAction(days: ReportPeriod): Promise<VisitorReportResult> {
+/** The visitors and sales report for any days the admin picks, both included. */
+export async function loadShopReportAction(from: string, to: string): Promise<ShopReportResult> {
   await requireAdmin();
-  return getVisitorReport(REPORT_PERIODS.includes(days) ? days : 30);
+  return isDay(from) && isDay(to) ? getShopReport({ from, to }) : { ok: false, error: "failed" };
 }
 
 const GRAINS: RangeGrain[] = ["day", "month", "year"];

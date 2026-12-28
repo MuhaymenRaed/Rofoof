@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useStore } from "@/components/providers/store-provider";
 import { X, Plus, Share } from "@/components/icons";
+import { isIosSafari, isStandalone } from "@/lib/platform";
 
 /** Chrome/Edge fire this before showing their own install UI. Not in lib.dom. */
 interface BeforeInstallPromptEvent extends Event {
@@ -13,26 +14,6 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DISMISSED_KEY = "rofoof.pwa.dismissed"; // sessionStorage — this visit only
-
-function isStandalone(): boolean {
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    // iOS Safari's non-standard flag for home-screen apps
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
-
-function isIosSafari(): boolean {
-  const nav = window.navigator;
-  const ua = nav.userAgent;
-  // iPadOS 13+ Safari reports a desktop (Macintosh) UA, so also detect an iPad
-  // by its touch capability — otherwise the hint stays hidden on iPads.
-  const iOS =
-    /iPad|iPhone|iPod/.test(ua) || (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);
-  // Exclude in-app browsers that can't add to home screen
-  const safari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
-  return iOS && safari;
-}
 
 /**
  * Slim, dismissible "install the app" bar pinned to the top of the page.
@@ -57,7 +38,7 @@ export function InstallPrompt() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    // Register the service worker (needed for installability).
+    // Register the service worker (needed for installability and notifications).
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         /* registration failures are non-fatal — the site works regardless */

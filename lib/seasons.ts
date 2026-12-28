@@ -86,7 +86,16 @@ export interface HomeNote {
   ar: string;
   en: string;
   active: boolean;
+  /** "" until the admin picks one: it then follows the season */
+  style: NoteStyle | "";
 }
+
+/** How the card is dressed: the shop's own look, or the season's. */
+export const NOTE_STYLES = ["rofoof", "christmas"] as const;
+export type NoteStyle = (typeof NOTE_STYLES)[number];
+
+export const noteStyle = (note: Pick<HomeNote, "style">, season: SeasonId): NoteStyle =>
+  note.style || (season === "none" ? "rofoof" : "christmas");
 
 /** Hard cap per language. Enough for an offer and its terms, short enough to stay one glance. */
 export const HOME_NOTE_MAX = 160;

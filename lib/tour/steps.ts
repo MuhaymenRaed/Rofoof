@@ -140,7 +140,7 @@ export const TOUR_STEPS: TourStep[] = [
     // anyone does to it — and before the product-card step, so the shopper knows
     // how to find an item before being shown what to do with one.
     //
-    // Two stops, not one. Search, sort, the drawer and the two category boxes
+    // Two stops, not one. The search, the drawer and the two rows of categories
     // used to share a step, and covering all of it took a paragraph nobody
     // finishes reading standing in a shop — the split point is that these are
     // two different tools: one finds a thing you can name, the other narrows a
@@ -153,8 +153,8 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     // The half most people actually reach for, and the only part that needs
-    // teaching rather than labelling: nothing on screen says the red box and
-    // the blue box multiply together.
+    // teaching rather than labelling: that the two rows narrow each other, and
+    // what the "+" is for.
     id: "categories",
     target: "#tour-categories",
     route: "/store",
@@ -182,8 +182,8 @@ export const TOUR_STEPS: TourStep[] = [
     bodyKey: "tour.special.body",
   },
   {
-    // The first card, for all of them: a sample of the shop's work that opens the
-    // window where the order is made.
+    // The first card, for all of them: it opens the window where the order is
+    // made.
     id: "special-card",
     target: '[data-tour="special-card"]',
     route: "/special",

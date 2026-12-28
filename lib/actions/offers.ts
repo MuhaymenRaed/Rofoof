@@ -1,11 +1,11 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/dal";
-import { TAGS } from "@/lib/data/tags";
+import { refreshShop } from "@/lib/cache";
 import { toOfferScope } from "@/lib/data/mappers";
 import type { OfferKindDb } from "@/lib/supabase/types";
 import type { OfferScope } from "@/lib/products";
@@ -89,8 +89,8 @@ const createOfferSchema = z.discriminatedUnion("kind", [
 
 export type CreateOfferInput = z.input<typeof createOfferSchema>;
 
-function revalidateOffers() {
-  revalidateTag(TAGS.offers, "max");
+async function revalidateOffers() {
+  await refreshShop("offers");
   revalidatePath("/");
   revalidatePath("/store");
   revalidatePath("/dashboard/offers");
@@ -144,7 +144,7 @@ export async function createOfferAction(
     return { ok: false, error: error.message };
   }
 
-  revalidateOffers();
+  await revalidateOffers();
   return { ok: true };
 }
 
@@ -160,7 +160,7 @@ export async function setOfferActiveAction(
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
 
-  revalidateOffers();
+  await revalidateOffers();
   return { ok: true };
 }
 
@@ -175,7 +175,7 @@ export async function deleteOfferAction(
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
 
-  revalidateOffers();
+  await revalidateOffers();
   return { ok: true };
 }
 
@@ -547,7 +547,7 @@ export async function updateVolumeTiersAction(input: {
   const { error } = await supabase.from("volume_tiers").insert(rows);
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.settings, "max");
+  await refreshShop("settings");
   revalidatePath("/");
   revalidatePath("/store");
   return { ok: true };
@@ -593,7 +593,7 @@ export async function updateDeliveryFeesAction(input: {
     return { ok: false, error: noticeErr.message };
   }
 
-  revalidateTag(TAGS.settings, "max");
+  await refreshShop("settings");
   revalidatePath("/");
   revalidatePath("/dashboard/offers");
   return { ok: true };
@@ -714,7 +714,7 @@ export async function updateProvinceDeliveryFeesAction(input: {
     if (error) console.warn("[delivery] delivery_fee_karbala not synced:", error.message);
   }
 
-  revalidateTag(TAGS.settings, "max");
+  await refreshShop("settings");
   revalidatePath("/");
   revalidatePath("/store");
   revalidatePath("/dashboard/offers");
@@ -765,7 +765,7 @@ export async function updateWaterproofSettingsAction(input: {
     return { ok: false, error: error.message };
   }
 
-  revalidateTag(TAGS.settings, "max");
+  await refreshShop("settings");
   revalidatePath("/");
   revalidatePath("/store");
   revalidatePath("/dashboard/inventory");
@@ -798,40 +798,8 @@ export async function updateLandingStatsAction(input: {
     .eq("id", true);
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.settings, "max");
+  await refreshShop("settings");
   revalidatePath("/");
-  revalidatePath("/dashboard/offers");
-  return { ok: true };
-}
-
-/* --------------------------- Custom pricing ----------------------------- */
-
-const customPricingSchema = z.object({
-  kind: z.enum(["brooch", "sticker", "poster"]),
-  unitPrice: z.number().int().min(0).max(10_000_000),
-  waterproofExtra: z.number().int().min(0).max(10_000_000),
-});
-
-/** Update a custom-request unit price (admin). Used by the dashboard editor. */
-export async function updateCustomPricingAction(input: {
-  kind: "brooch" | "sticker" | "poster";
-  unitPrice: number;
-  waterproofExtra: number;
-}): Promise<{ ok: boolean; error?: string }> {
-  await requireAdmin();
-  const parsed = customPricingSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "invalid_input" };
-  const p = parsed.data;
-
-  const supabase = await createSupabaseServerClient();
-  const { error } = await supabase
-    .from("custom_pricing")
-    .update({ unit_price: p.unitPrice, waterproof_extra: p.waterproofExtra })
-    .eq("kind", p.kind);
-  if (error) return { ok: false, error: error.message };
-
-  // The storefront modal reads pricing through the settings-tagged cache.
-  revalidateTag(TAGS.settings, "max");
   revalidatePath("/dashboard/offers");
   return { ok: true };
 }
@@ -902,7 +870,7 @@ export async function stopAllOffersAction(): Promise<
     .eq("is_deleted", false)
     .select("id");
   if (error) return { ok: false, error: error.message };
-  revalidateOffers();
+  await revalidateOffers();
   return { ok: true, ids: (data ?? []).map((r) => r.id) };
 }
 
@@ -925,7 +893,7 @@ export async function setOffersActiveAction(
       .eq("is_deleted", false);
     if (error) return { ok: false, error: error.message };
   }
-  revalidateOffers();
+  await revalidateOffers();
   return { ok: true };
 }
 
@@ -945,7 +913,7 @@ export async function clearEndedOffersAction(): Promise<
     .lte("ends_at", new Date().toISOString())
     .select("id");
   if (error) return { ok: false, error: error.message };
-  revalidateOffers();
+  await revalidateOffers();
   return { ok: true, count: data?.length ?? 0 };
 }
 

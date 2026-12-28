@@ -12,13 +12,14 @@ type CSSVars = React.CSSProperties & Record<string, string>;
 
 const NO_ART: string[] = [];
 
-/** A picture in the shop's white frame, standing on the board. */
-function Frame({ src, className }: { src: string; className: string }) {
+/** A picture in the shop's white frame, standing on the board. `later`: one a
+ *  phone never shows, so it isn't fetched ahead of the rest of the page. */
+function Frame({ src, className, later }: { src: string; className: string; later?: boolean }) {
   return (
     <span
       className={`relative block aspect-[3/4] shrink-0 overflow-hidden rounded-t-xl border-[3px] border-b-0 border-white bg-surface-2 shadow-[0_0_18px_-4px_rgb(0_0_0/0.4)] sm:border-4 sm:border-b-0 dark:border-zinc-200 ${className}`}
     >
-      <RetryImage src={src} alt="" fill priority sizes="(max-width: 640px) 112px, 184px" className="object-cover" />
+      <RetryImage src={src} alt="" fill priority={!later} sizes="(max-width: 640px) 112px, 184px" className="object-cover" />
     </span>
   );
 }
@@ -32,6 +33,8 @@ function Frame({ src, className }: { src: string; className: string }) {
  * sellers, and for special orders a printed sticker sheet. Over a wide picture
  * only a cover the admin chose is shown: theirs may be a finished banner.
  *
+ * The store is every section at once, so it stands more of them up (`many`).
+ *
  * Whatever falls on the page falls here too, behind the words and over the
  * picture (SnowField's hero layer), so an image never hides it.
  */
@@ -43,6 +46,7 @@ export function SectionHero({
   icon,
   art = NO_ART,
   sheetArt,
+  many,
   accent = "var(--brand)",
   sectionStyle,
   look,
@@ -53,12 +57,13 @@ export function SectionHero({
   tagline?: string;
   /** a small line under the tagline: "42 products" */
   meta?: string;
-  /** product pictures for the shelf; up to three are used */
+  /** product pictures for the shelf; up to three are used, five with `many` */
   art?: string[];
   /** category icon name, when there are no pictures either */
   icon?: string;
   /** stand the printed sheet there instead */
   sheetArt?: boolean;
+  many?: boolean;
   accent?: string;
   /** a look being edited, or just saved, over the shop's own */
   sectionStyle?: SectionStyle;
@@ -77,7 +82,7 @@ export function SectionHero({
     ? cover
       ? [cover]
       : []
-    : [...new Set([cover, ...(sheetArt ? [] : art)])].filter(Boolean).slice(0, 3);
+    : [...new Set([cover, ...(sheetArt ? [] : art)])].filter(Boolean).slice(0, many ? 5 : 3);
   const shelf = frames.length > 0 || !panel;
 
   return (
@@ -126,11 +131,24 @@ export function SectionHero({
         </div>
 
         {frames.length > 0 ? (
-          <div aria-hidden="true" className="hero-frames flex shrink-0 items-end">
+          // Keyed: other pictures are set down on the shelf, not swapped in place.
+          <div key={frames.join("|")} aria-hidden="true" className="hero-frames flex shrink-0 items-end">
             {/* The section's own picture in front; what it sells to either side. */}
-            {frames[1] && <Frame src={frames[1]} className="z-0 -me-5 w-[4.9rem] sm:-me-8 sm:w-32" />}
-            <Frame src={frames[0]} className="z-10 w-[6.75rem] sm:w-44" />
-            {frames[2] && <Frame src={frames[2]} className="-ms-8 hidden w-32 sm:block" />}
+            {many ? (
+              <>
+                {frames[3] && <Frame later src={frames[3]} className="-me-9 hidden w-28 lg:block" />}
+                {frames[1] && <Frame src={frames[1]} className="z-[1] -me-4 w-[3.4rem] sm:-me-7 sm:w-28 lg:w-32" />}
+                <Frame src={frames[0]} className="z-[2] w-[5.1rem] sm:w-36 lg:w-40" />
+                {frames[2] && <Frame src={frames[2]} className="z-[1] -ms-4 w-[3.4rem] sm:-ms-7 sm:w-28 lg:w-32" />}
+                {frames[4] && <Frame later src={frames[4]} className="-ms-9 hidden w-28 lg:block" />}
+              </>
+            ) : (
+              <>
+                {frames[1] && <Frame src={frames[1]} className="z-0 -me-5 w-[4.9rem] sm:-me-8 sm:w-32" />}
+                <Frame src={frames[0]} className="z-10 w-[6.75rem] sm:w-44" />
+                {frames[2] && <Frame later src={frames[2]} className="-ms-8 hidden w-32 sm:block" />}
+              </>
+            )}
           </div>
         ) : (
           !panel && (

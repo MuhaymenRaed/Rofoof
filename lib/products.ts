@@ -401,6 +401,8 @@ export interface Product {
   /** the product's own mp3, played while its window is open; absent = none */
   musicUrl?: string;
   musicTitle?: string;
+  /** how loud, 5 to 100; absent = DEFAULT_VOLUME */
+  musicVolume?: number;
   /** accent color — backgrounds/pills are derived from it via color-mix */
   color: string;
   /** primary category (= categories[0]) — kept for compatibility */
@@ -646,21 +648,15 @@ export type Finish = "waterproof" | "regular";
 
 /* --------------------------- Custom requests ---------------------------- */
 /** Medals only exist as special orders (lib/special.ts); the rest predate them. */
-export type CustomType = "brooch" | "sticker" | "poster" | "medal";
-/** What the classic per-image request takes, and custom_pricing has rows for. */
-export type ClassicCustomType = Exclude<CustomType, "medal">;
-
-/** Per-type unit pricing for custom requests (mirrors custom_pricing table). */
-export interface CustomPricing {
-  kind: ClassicCustomType;
-  unitPrice: number;
-  waterproofExtra: number;
-}
+export type CustomType = "brooch" | "sticker" | "poster" | "medal" | "disc" | "other";
+/** What the classic per-image request takes. */
+export type ClassicCustomType = Exclude<CustomType, "medal" | "disc" | "other">;
 
 /**
- * A custom design request waiting in the cart. Artwork is already uploaded to
- * the custom-artwork bucket (as WebP); `unitPrice` is a display-only estimate —
- * place_custom_request() re-prices from custom_pricing at checkout.
+ * A classic custom request, from before special orders took its place. Nothing
+ * makes one any more, but a basket can still hold one. Its artwork is already
+ * uploaded; `unitPrice` is a display-only estimate — place_order() re-prices it
+ * from custom_pricing.
  */
 export interface CustomCartRequest {
   /** client-generated id, only used to key/remove the line */
@@ -726,6 +722,8 @@ export const CUSTOM_TYPE_LABEL: Record<CustomType, { ar: string; en: string }> =
   sticker: { ar: "ستكر", en: "Sticker" },
   poster: { ar: "بوستر", en: "Poster" },
   medal: { ar: "ميدالية", en: "Medal" },
+  disc: { ar: "ميدالية قرص", en: "Disc medal" },
+  other: { ar: "قطعة خاصة", en: "Custom piece" },
 };
 
 /* ------------------------------- Orders -------------------------------- */

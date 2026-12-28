@@ -80,6 +80,18 @@ export function withParams(
   return next.toString().replace(/%2C/g, ",");
 }
 
+/**
+ * Put a query string in the address without asking the server for anything.
+ * Next follows the browser's own history calls, so `useSearchParams` changes at
+ * once. `router.push` would fetch the whole page again first, and the chip just
+ * pressed would wait for that: seconds, on the lines these shoppers have.
+ */
+export function showQuery(query: string, opts?: { replace?: boolean }) {
+  const url = query ? `?${query}` : window.location.pathname;
+  if (opts?.replace) window.history.replaceState(null, "", url);
+  else window.history.pushState(null, "", url);
+}
+
 /** Add/remove one entry of a multi-select list, preserving the existing order. */
 export function toggleInList(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];

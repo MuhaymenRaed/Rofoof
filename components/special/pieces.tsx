@@ -4,17 +4,17 @@ import Image from "next/image";
 import { useState } from "react";
 import { RetryImage } from "@/components/ui/retry-image";
 import { Award, Cube, Gift, Heart, Snowflake, Sound, Sparkles, Star, Zap } from "@/components/icons";
-import { SHEET, type PieceSize } from "@/lib/special";
+import { SHEET, type PieceSize, type SpecialKind } from "@/lib/special";
 import { useCatalog } from "@/components/providers/store-provider";
 
 type CSSVars = React.CSSProperties & Record<string, string | number>;
 
 /**
  * What a special order looks like when it arrives, drawn from the customer's
- * own pictures: the printed sticker sheet, a pinned brooch, a key-ring medal, a
- * hung poster. Used in the order window (blob previews, before anything is
- * uploaded) and on the admin's order board (the stored artwork), so the shop
- * makes exactly what the customer was shown.
+ * own pictures: the printed sticker sheet, a brooch, a key-ring medal, a disc
+ * medal, a poster. Each is drawn after the shop's own photos of the real thing.
+ * Used in the order window (blob previews, before anything is uploaded) and on
+ * placed orders (the stored artwork), so the shop makes what the customer saw.
  */
 
 /** A design picture, from the browser's memory or from storage. */
@@ -194,60 +194,146 @@ export function SheetThumb({ designs }: { designs: string[] }) {
   );
 }
 
-/** A sticker off its sheet: the artwork inside its white cut border. */
-export function StickerPiece({ src, remote, sizes = "120px" }: { src: string; remote?: boolean; sizes?: string }) {
+/** The back of a brooch, as it lies beside the front in the shop's photos. */
+function PinBack() {
+  const post = "absolute top-1/2 aspect-square w-[14%] -translate-y-1/2 rounded-full bg-[radial-gradient(circle_at_35%_30%,#f4f4f5,#6b6b73)]";
   return (
-    <span className="relative block aspect-square w-full rounded-[20%] bg-white p-[5%] shadow-[0_8px_18px_-8px_rgb(0_0_0/0.5)]">
-      <span className="relative block h-full w-full overflow-hidden rounded-[17%] bg-zinc-100">
+    <span aria-hidden="true" className="absolute start-0 top-0 aspect-square w-[62%] rounded-full bg-[linear-gradient(150deg,#ffffff,#d4d4d8_55%,#8f8f98)] shadow-[0_3px_8px_-3px_rgb(0_0_0/0.5)]">
+      <span className="absolute inset-[7%] rounded-full bg-[linear-gradient(150deg,#74747c,#c9c9cf)]" />
+      <span className="absolute inset-[15%] rounded-full bg-[linear-gradient(160deg,#fafafa,#d9d9de_60%,#bdbdc5)]" />
+      <span className="absolute inset-x-[24%] top-1/2 h-[3%] -translate-y-1/2 rounded-full bg-[linear-gradient(#ffffff,#77777f)]" />
+      <span className={`${post} start-[18%]`} />
+      <span className={`${post} end-[18%]`} />
+    </span>
+  );
+}
+
+/** Light on the film over a brooch: the picture bends away at the edge, which
+ *  darkens it, the far edge catches a thin ring of light, and the top shines. */
+const DOME = [
+  "radial-gradient(closest-side, transparent 85%, rgb(255 255 255 / 0.34) 92%, transparent 97%)",
+  "radial-gradient(48% 30% at 33% 16%, rgb(255 255 255 / 0.5), transparent 72%)",
+  "radial-gradient(closest-side, transparent 62%, rgb(0 0 0 / 0.1) 82%, rgb(0 0 0 / 0.38) 100%)",
+  "linear-gradient(to bottom, transparent 58%, rgb(0 0 0 / 0.16))",
+].join(",");
+
+interface PieceArt {
+  src: string;
+  /** stored artwork rather than a local preview */
+  remote?: boolean;
+  sizes?: string;
+}
+
+/** A brooch: the picture runs right over a domed edge, with no rim around it, and
+ *  the silver back shows behind. */
+function BroochPiece({ src, remote, sizes = "120px" }: PieceArt) {
+  return (
+    <span className="relative block aspect-square w-full">
+      <PinBack />
+      <span className="absolute bottom-0 end-0 block aspect-square w-[84%] overflow-hidden rounded-full bg-zinc-200 shadow-[0_10px_18px_-8px_rgb(0_0_0/0.6),0_2px_4px_-1px_rgb(0_0_0/0.35)]">
         <Art src={src} remote={remote} sizes={sizes} />
+        <span aria-hidden="true" className="absolute inset-0 rounded-full" style={{ background: DOME }} />
       </span>
     </span>
   );
 }
 
-/** A round pin with a metal rim and the gloss of a laminated face. */
-export function BroochPiece({ src, remote }: { src: string; remote?: boolean }) {
+/** The steel ring and the links it hangs from. */
+function KeyRing() {
   return (
-    <span className="relative block aspect-square w-full rounded-full bg-gradient-to-b from-zinc-200 to-zinc-400 p-[4%] shadow-[0_8px_18px_-8px_rgb(0_0_0/0.5)] dark:from-zinc-500 dark:to-zinc-700">
-      <span className="relative block h-full w-full overflow-hidden rounded-full bg-surface-2">
-        <Art src={src} remote={remote} sizes="120px" />
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-full"
-          style={{ background: "radial-gradient(70% 45% at 50% 6%, rgb(255 255 255 / 0.55), transparent 70%)" }}
-        />
+    <svg aria-hidden="true" viewBox="0 0 48 58" fill="none" className="relative z-10 block w-[36%]">
+      <circle cx="24" cy="20" r="17" stroke="#8d8d96" strokeWidth="4.4" />
+      <circle cx="24" cy="20" r="17" stroke="#e8e8ec" strokeWidth="1.8" />
+      <ellipse cx="24" cy="41" rx="3.6" ry="5.6" stroke="#8d8d96" strokeWidth="2.6" />
+      <ellipse cx="24" cy="50.5" rx="2.4" ry="5.6" stroke="#a5a5ad" strokeWidth="2.4" />
+    </svg>
+  );
+}
+
+/**
+ * A medal: clear acrylic cut around the picture with a white edge, on a key ring.
+ * The edge follows the picture itself, so one without a background comes out as
+ * the character's own outline, the way the shop cuts them.
+ */
+function MedalPiece({ src, remote, sizes = "120px" }: PieceArt) {
+  return (
+    <span className="@container relative flex w-full flex-col items-center">
+      <KeyRing />
+      <span
+        className="relative -mt-[3%] block aspect-square w-[88%]"
+        style={{
+          filter:
+            "drop-shadow(2cqw 0 0 #fff) drop-shadow(-2cqw 0 0 #fff) drop-shadow(0 2cqw 0 #fff) drop-shadow(0 -2cqw 0 #fff) drop-shadow(0 4cqw 4cqw rgb(0 0 0 / 0.38))",
+        }}
+      >
+        <Art src={src} remote={remote} sizes={sizes} className="object-contain" />
       </span>
     </span>
   );
 }
 
-/** A medal: a split ring, a link, and the plate. Small is drawn small. */
-export function MedalPiece({ src, size, remote }: { src: string; size: PieceSize; remote?: boolean }) {
+/** A disc medal: a game's case in miniature, black edges and a glossy front, on a key ring. */
+function DiscPiece({ src, remote, sizes = "120px" }: PieceArt) {
   return (
     <span className="relative flex w-full flex-col items-center">
-      <span
-        aria-hidden="true"
-        className="block w-[34%] rounded-full border-[3px] border-zinc-400 dark:border-zinc-500"
-        style={{ aspectRatio: "1" }}
-      />
-      <span aria-hidden="true" className="-mt-px block h-[0.45rem] w-[3px] rounded-full bg-zinc-400 dark:bg-zinc-500" />
-      <span
-        className="relative block aspect-square overflow-hidden rounded-[16%] border-[3px] border-white bg-surface-2 shadow-[0_8px_18px_-8px_rgb(0_0_0/0.5)] transition-[width] duration-300 motion-reduce:transition-none dark:border-zinc-200"
-        style={{ width: size === "large" ? "86%" : "62%" }}
-      >
-        <Art src={src} remote={remote} sizes="120px" />
+      <KeyRing />
+      <span className="relative -mt-[3%] block aspect-[0.78] w-[78%] rounded-[5%] border-e-[3px] border-zinc-700 bg-zinc-950 p-[3%] shadow-[0_12px_20px_-10px_rgb(0_0_0/0.7),0_2px_5px_-1px_rgb(0_0_0/0.4)]">
+        <span className="relative block h-full w-full overflow-hidden rounded-[3%] bg-zinc-800">
+          <Art src={src} remote={remote} sizes={sizes} />
+          <span
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{ background: "linear-gradient(118deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.05) 30%, transparent 31%)" }}
+          />
+        </span>
       </span>
     </span>
   );
 }
 
 /** A portrait print with its white margin, hung. */
-export function PosterPiece({ src, remote }: { src: string; remote?: boolean }) {
+function PosterPiece({ src, remote, sizes = "140px" }: PieceArt) {
   return (
     <span className="relative block aspect-[3/4] w-full bg-white p-[4%] shadow-[0_12px_24px_-12px_rgb(0_0_0/0.55)]">
       <span className="relative block h-full w-full overflow-hidden bg-zinc-100">
-        <Art src={src} remote={remote} sizes="140px" />
+        <Art src={src} remote={remote} sizes={sizes} />
       </span>
+    </span>
+  );
+}
+
+/** Something only the shop knows the shape of: the whole picture, uncut. */
+function OtherPiece({ src, remote, sizes = "120px" }: PieceArt) {
+  return (
+    <span className="relative block aspect-square w-full overflow-hidden rounded-[8%] border-2 border-white bg-white shadow-[0_10px_20px_-10px_rgb(0_0_0/0.5)]">
+      <Art src={src} remote={remote} sizes={sizes} className="object-contain" />
+    </span>
+  );
+}
+
+const PIECE: Record<SpecialKind, (art: PieceArt) => React.ReactNode> = {
+  brooch: BroochPiece,
+  medal: MedalPiece,
+  disc: DiscPiece,
+  poster: PosterPiece,
+  other: OtherPiece,
+  // Never asked for: stickers come as a sheet, SheetPreview.
+  sticker: OtherPiece,
+};
+
+/** One piece of any kind but stickers. The small one is drawn smaller, so the
+ *  two sizes can be told apart at a glance. */
+export function SpecialPiece({
+  kind,
+  size = "large",
+  ...art
+}: PieceArt & { kind: SpecialKind; size?: PieceSize }) {
+  const Piece = PIECE[kind];
+  return (
+    <span
+      className={`block w-full transition-transform duration-300 motion-reduce:transition-none ${size === "small" ? "scale-[0.7]" : ""}`}
+    >
+      <Piece {...art} />
     </span>
   );
 }

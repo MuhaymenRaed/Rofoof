@@ -37,6 +37,8 @@ const CARD_W = 340;
  * header so the highlight never ends up underneath them.
  */
 const HEADER_CLEARANCE = 96;
+/** Room the card needs beside its target: its height, about, and the gap. */
+const CARD_ROOM = 230;
 /**
  * Give up looking for a step's target after this long and move on.
  *
@@ -163,12 +165,15 @@ function sameBox(a: Box | null, b: Box | null): boolean {
  *
  * A target already comfortably on screen is left alone: scrolling the page out
  * from under someone who can already see the thing is just motion for its own
- * sake.
+ * sake. On a short phone it is moved up all the same when the card would have to
+ * lie over it, and moving it makes the room.
  */
 function scrollToTarget(el: HTMLElement, smooth: boolean): void {
   const r = el.getBoundingClientRect();
   const vh = window.innerHeight;
-  if (r.top >= HEADER_CLEARANCE && r.bottom <= vh - 8) return;
+  const crowded = vh - r.bottom < CARD_ROOM && r.top < CARD_ROOM;
+  const canMakeRoom = HEADER_CLEARANCE + r.height + CARD_ROOM <= vh;
+  if (r.top >= HEADER_CLEARANCE && r.bottom <= vh - 8 && !(crowded && canMakeRoom)) return;
   // Short targets get nudged up a little further so the card below them has room.
   const y = window.scrollY + r.top - HEADER_CLEARANCE;
   window.scrollTo({ top: Math.max(0, y), behavior: smooth ? "smooth" : "auto" });
@@ -446,7 +451,15 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
     const publish = () => {
       if (cancelled || !target) return;
-      const nextBox = boxOf(target);
+      let nextBox = boxOf(target);
+      if (nextBox.width === 0 && nextBox.height === 0) {
+        // The page has drawn it again since, or the phone was turned: what is
+        // being followed is gone, and would put the light in the corner.
+        const again = findVisible(step.target);
+        if (!again) return;
+        target = again;
+        nextBox = boxOf(again);
+      }
       // Only re-render when it has actually moved.
       if (!sameBox(last, nextBox)) {
         last = nextBox;
@@ -510,7 +523,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
         // Measured while its page was still sliding in, a target comes to rest
         // higher than it was scrolled to, behind the header. Already in the
         // right place, this does nothing.
-        else scrollToTarget(el, !reduced);
+        else if (target) scrollToTarget(target, !reduced);
       };
       tick();
       window.addEventListener("scroll", onViewportChange, { passive: true });

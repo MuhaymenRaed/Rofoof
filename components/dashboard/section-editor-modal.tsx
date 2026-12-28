@@ -1,19 +1,19 @@
 "use client";
 
-import { useMemo, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
 import { AudioField } from "@/components/dashboard/audio-field";
 import { EditorDialog, Field } from "@/components/dashboard/editor-dialog";
 import { MediaGrid } from "@/components/dashboard/media-grid";
-import { PickFile, RemoveButton } from "@/components/dashboard/pick-file";
+import { PictureSlot } from "@/components/dashboard/picture-slot";
 import { SectionHero } from "@/components/sections/section-hero";
+import type { HeroFacts } from "@/components/sections/use-section-heroes";
 import { lookFor, SnowField } from "@/components/season/snow-field";
-import { RetryImage } from "@/components/ui/retry-image";
 import { Switch } from "@/components/ui/switch";
-import { Photo, Snowflake, Sound } from "@/components/icons";
+import { Snowflake, Sound } from "@/components/icons";
 import { saveSectionStyleAction } from "@/lib/actions/sections";
-import { MAX_PARTICLE_IMAGES, emptySectionStyle, type SectionStyle } from "@/lib/sections";
-import { uploadDisplayImage, uploadImagePair } from "@/lib/upload-image";
+import { DEFAULT_VOLUME, MAX_PARTICLE_IMAGES, emptySectionStyle, withSub, type SectionStyle } from "@/lib/sections";
+import { uploadImagePair } from "@/lib/upload-image";
 import { toShape } from "@/lib/webp";
 import type { DictKey } from "@/lib/i18n";
 
@@ -48,87 +48,30 @@ function Part({
   );
 }
 
-/** One replaceable picture: what is there now, and the two things to do to it. */
-function PictureSlot({
-  title,
-  hint,
-  url,
-  /** what customers see while the admin hasn't set one */
-  fallback,
-  shape,
-  onChange,
-  onBusy,
-}: {
-  title: string;
-  hint: string;
-  url: string;
-  fallback?: string;
-  shape: string;
-  onChange: (url: string) => void;
-  onBusy: (busy: boolean) => void;
-}) {
-  const { t } = useCatalog();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const shown = url || fallback;
-
-  async function pick(file: File) {
-    setFailed(false);
-    setBusy(true);
-    onBusy(true);
-    const next = await uploadDisplayImage(file, "sections").catch(() => null);
-    setBusy(false);
-    onBusy(false);
-    if (next) onChange(next);
-    else setFailed(true);
-  }
-
-  return (
-    <div className="flex gap-3.5 rounded-2xl border border-line-2 bg-surface-2/40 p-3.5">
-      <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-xl border border-line-2 bg-surface text-ink-3 ${shape}`}>
-        {shown ? (
-          <RetryImage src={shown} alt="" fill sizes="120px" className={`object-cover ${url ? "" : "opacity-60"}`} />
-        ) : (
-          <Photo size={20} />
-        )}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-extrabold text-ink">{title}</p>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-ink-3">{hint}</p>
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <PickFile accept="image/*" onPick={pick} disabled={busy}>
-            {t(busy ? "dash.sections.uploading" : url ? "dash.sections.replace" : "dash.sections.image")}
-          </PickFile>
-          {url && !busy && <RemoveButton onClick={() => onChange("")}>{t("dash.sections.remove")}</RemoveButton>}
-        </div>
-        {failed && (
-          <p role="alert" className="mt-2 text-[11px] font-bold text-red-500">
-            {t("dash.media.failed")}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
 /**
  * How one page of the shop looks and sounds: its two pictures, its words, what
  * falls on it and its music. The banner at the top is the page's own, live, with
  * the shapes falling in it — so what is being made is on screen while it is
  * being made. Opens from the dashboard and from the pencil on the page itself.
+ *
+ * A sub-section is edited the same way: what it leaves empty is its section's
+ * (`under`), and the banner shows the two together, as customers will see them.
  */
 export function SectionEditorModal({
   name,
   saved,
+  under,
   hero,
   onClose,
   onSaved,
 }: {
   name: string;
   saved: SectionStyle;
+  /** the section this is a part of */
+  under?: SectionStyle;
   /** what the page's banner is built from; null for the home page, whose hero
    *  is its own and whose two tracks have a panel of their own */
-  hero: Omit<ComponentProps<typeof SectionHero>, "code" | "sectionStyle" | "look" | "onEdit"> | null;
+  hero: HeroFacts | null;
   onClose: () => void;
   onSaved: (style: SectionStyle) => void;
 }) {
@@ -152,10 +95,10 @@ export function SectionEditorModal({
 
   // Built from only what decides it, so typing a title doesn't restart the fall.
   const { code, particlesActive, particleImages } = draft;
-  const look = useMemo(
-    () => lookFor({ ...emptySectionStyle(code), particlesActive, particleImages }, siteSettings.season),
-    [code, particlesActive, particleImages, siteSettings.season],
-  );
+  const look = useMemo(() => {
+    const own = { ...emptySectionStyle(code), particlesActive, particleImages };
+    return lookFor(under ? withSub(under, own) : own, siteSettings.season);
+  }, [code, particlesActive, particleImages, under, siteSettings.season]);
 
   async function uploadShape(file: File): Promise<string | null> {
     const shape = await toShape(file, SHAPE_SIZE);
@@ -201,15 +144,20 @@ export function SectionEditorModal({
             {/* The page's own banner. `inert`: a picture of the page, not a
                 second copy of it to tab through. */}
             <div inert>
-              <SectionHero {...hero} code={code} sectionStyle={draft} look={look} />
+              <SectionHero {...hero} code={code} sectionStyle={under ? withSub(under, draft) : draft} look={look} />
             </div>
+            {under && (
+              <p className="mt-3 text-[11px] font-semibold leading-relaxed text-ink-3">{t("dash.sections.partHint")}</p>
+            )}
 
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               <PictureSlot
                 title={t("dash.sections.panel")}
                 hint={t("dash.sections.panelHint")}
                 url={draft.imageUrl}
+                fallback={under?.imageUrl}
                 shape="h-20 w-28"
+                folder="sections"
                 onChange={(imageUrl) => change({ imageUrl })}
                 onBusy={busyWith("panel")}
               />
@@ -217,8 +165,9 @@ export function SectionEditorModal({
                 title={t("dash.sections.cover")}
                 hint={t("dash.sections.coverHint")}
                 url={draft.coverUrl}
-                fallback={hero.sheetArt ? undefined : hero.art?.[0]}
+                fallback={under?.coverUrl || (hero.sheetArt ? undefined : hero.art?.[0])}
                 shape="h-24 w-[4.5rem]"
+                folder="sections"
                 onChange={(coverUrl) => change({ coverUrl })}
                 onBusy={busyWith("cover")}
               />
@@ -293,11 +242,16 @@ export function SectionEditorModal({
             }
           >
             <AudioField
-              track={{ url: draft.musicUrl, title: draft.musicTitle }}
+              track={{ url: draft.musicUrl, title: draft.musicTitle, volume: draft.musicVolume }}
               onTrack={(musicUrl) =>
-                change(musicUrl ? { musicUrl, musicActive: true } : { musicUrl: "", musicTitle: "", musicActive: false })
+                change(
+                  musicUrl
+                    ? { musicUrl, musicActive: true }
+                    : { musicUrl: "", musicTitle: "", musicActive: false, musicVolume: DEFAULT_VOLUME },
+                )
               }
               onTitle={(musicTitle) => change({ musicTitle })}
+              onVolume={(musicVolume) => change({ musicVolume })}
               onBusy={busyWith("music")}
             />
             {draft.musicUrl && (

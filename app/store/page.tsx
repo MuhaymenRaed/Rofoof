@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { StoreSkeleton } from "@/components/store/store-skeleton";
 import { StoreView } from "@/components/store/store-view";
 import {
   getCategories,
@@ -8,7 +9,6 @@ import {
   getSubcategories,
 } from "@/lib/data/catalog";
 import { parseListParam } from "@/lib/url-params";
-import StoreLoading from "./loading";
 
 /**
  * Static shell + ISR. Every filter lives in the query string (category,
@@ -105,7 +105,7 @@ export default async function StorePage() {
   const popularity = await getPopularityRanking();
 
   return (
-    <Suspense fallback={<StoreLoading />}>
+    <Suspense fallback={<StoreSkeleton />}>
       <StoreView popularity={popularity} />
     </Suspense>
   );

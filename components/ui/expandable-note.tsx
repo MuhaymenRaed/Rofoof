@@ -21,7 +21,7 @@ import { useCatalog } from "@/components/providers/store-provider";
  * and a permanent "show more" on a note that is already fully visible is noise
  * that trains people to ignore the one time it means something.
  *
- * Not italic, deliberately. Cairo ships no italic face, so `font-style: italic`
+ * Not italic, deliberately. The site's font has no italic face, so `font-style: italic`
  * gets synthesised by the browser — a mechanical slant that Arabic in particular
  * reads badly at these sizes, on exactly the note that most needed reading. The
  * quote marks and the start-edge rule carry the "this is quoted from a person"
@@ -79,7 +79,7 @@ export function ExpandableNote({
     observer.observe(el);
 
     // The webfont swapping in re-flows the text without changing the box, so the
-    // observer never hears about it. Cairo is a download on every first visit and
+    // observer never hears about it. The font is a download on every first visit and
     // this shop's visitors are on slow mobile data, which makes that swap the
     // common case rather than the edge one.
     document.fonts?.ready.then(measure).catch(() => {});

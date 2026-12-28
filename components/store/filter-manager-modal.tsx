@@ -18,7 +18,7 @@ import { splitCategoryGroups, type CategoryGroup } from "@/lib/products";
 
 type Layer = "categories" | "subcategories" | "fandoms";
 
-/** Per-box styling for the category groups — see category-filter-group.tsx. */
+/** A colour for each row of the store's filters, the same as on the store. */
 const BOX: Record<CategoryGroup, { panel: string; chip: string }> = {
   type: {
     panel: "border-brand-line bg-brand-soft",
@@ -44,7 +44,7 @@ export function FilterManagerModal({ open, onClose }: { open: boolean; onClose: 
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
   const [parent, setParent] = useState("");
-  /** which of the store's two filter boxes a new category joins */
+  /** which of the store's two filter rows a new category joins */
   const [group, setGroup] = useState<CategoryGroup>("theme");
   const [error, setError] = useState<string | null>(null);
 
@@ -102,7 +102,7 @@ export function FilterManagerModal({ open, onClose }: { open: boolean; onClose: 
     });
   }
 
-  /** Move one category to the other filter box. */
+  /** Move one category to the other filter row. */
   function moveCategory(code: string, to: CategoryGroup) {
     setError(null);
     startTransition(async () => {

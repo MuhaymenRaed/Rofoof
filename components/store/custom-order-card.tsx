@@ -12,12 +12,14 @@ type CSSVars = React.CSSProperties & Record<string, string>;
 /**
  * The first card of the store grid — the way into /special, where a customer
  * orders something made from their own pictures. Mirrors ProductCard's shape so
- * the grid stays uniform, but wears the distinct custom-order colour.
+ * the grid stays uniform, but wears the distinct custom-order colour. Gone while
+ * there is nothing there to order.
  */
 export function CustomOrderCard() {
   const { t, lang, specialProducts } = useCatalog();
   const style: CSSVars = { "--c": CUSTOM_ORDER_COLOR };
-  const lowest = specialProducts.length > 0 ? Math.min(...specialProducts.map(lowestSpecialPrice)) : 0;
+  if (specialProducts.length === 0) return null;
+  const lowest = Math.min(...specialProducts.map(lowestSpecialPrice));
   const kinds = SPECIAL_KINDS.filter((k) => specialProducts.some((p) => p.kind === k));
 
   return (
@@ -60,19 +62,19 @@ export function CustomOrderCard() {
       <span className="relative flex flex-1 flex-col p-3">
         <span className="line-clamp-1 text-[13px] font-bold text-ink">{t("custom.title")}</span>
         <span className="mt-0.5 line-clamp-1 text-[11px] text-ink-3">{t("custom.cardHint")}</span>
-        <span className="mt-auto flex items-center justify-between pt-3">
-          <span className="text-sm font-extrabold" style={{ color: "var(--c)" }}>
+        <span className="mt-auto flex items-end justify-between gap-2 pt-3">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 whitespace-nowrap leading-tight">
             {lowest > 0 && (
               <>
-                <span className="me-1 text-[10px] font-semibold text-ink-3">
-                  {t("product.from")}
+                <span className="text-[10px] font-semibold text-ink-3">{t("product.from")}</span>
+                <span className="text-sm font-extrabold" style={{ color: "var(--c)" }}>
+                  {formatPrice(lowest, lang)}
                 </span>
-                {formatPrice(lowest, lang)}
               </>
             )}
           </span>
           <span
-            className="grid h-9 w-9 place-items-center rounded-lg text-white transition"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-white transition"
             style={{ background: "var(--c)" }}
           >
             <Plus size={16} />

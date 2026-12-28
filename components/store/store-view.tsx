@@ -1,32 +1,47 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ProductCard } from "@/components/ui/product-card";
 import { CustomOrderCard } from "@/components/store/custom-order-card";
 import { ManualOrderCard } from "@/components/store/manual-order-card";
 import { FilterPanel } from "@/components/store/filter-panel";
-import { CategoryFilterGroup } from "@/components/store/category-filter-group";
+import { ChipRow, QuickPicks } from "@/components/ui/chip-row";
+import { SectionHero } from "@/components/sections/section-hero";
+import { useSectionHeroes } from "@/components/sections/use-section-heroes";
 import { ProductEditorModal } from "@/components/dashboard/product-editor-modal";
 import { FilterManagerModal } from "@/components/store/filter-manager-modal";
-import { Search, Sliders, X, ChevronEnd, Plus, Package, Heart } from "@/components/icons";
+import { Search, Sliders, X, ChevronEnd, Plus } from "@/components/icons";
 import {
   DEFAULT_MAX_PRICE,
   MAX_PRICE,
   MIN_PRICE,
   lowestPrice,
   splitCategoryGroups,
-  type Product,
-  type SubcategoryInfo,
 } from "@/lib/products";
+import {
+  chipsFor,
+  clearRow,
+  openSections,
+  pickedIn,
+  pressChip,
+  pressPart,
+  pressWhole,
+  rowFilter,
+  type Picked,
+} from "@/lib/filters";
+import { STORE_SECTION, emptySectionStyle, layeredStyle, type SectionStyle } from "@/lib/sections";
 import { fuzzyMatch } from "@/lib/search";
 import { useDebouncedUrlValue } from "@/lib/hooks/use-debounced-url-value";
+import { useOpenSections } from "@/lib/hooks/use-page-style";
 import {
   parseIntParam,
   parseListParam,
   parseNumberParam,
+  showQuery,
   toggleInList,
   withParams,
   type ParamValue,
@@ -34,6 +49,13 @@ import {
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { DictKey } from "@/lib/i18n";
 
+// Admins only, and only once they press the pencil.
+const SectionEditorModal = dynamic(
+  () => import("@/components/dashboard/section-editor-modal").then((m) => m.SectionEditorModal),
+  { ssr: false },
+);
+
+type CSSVars = React.CSSProperties & Record<string, string>;
 type Sort = "popular" | "priceAsc" | "priceDesc" | "newest";
 
 const SORT_OPTIONS: { id: Sort; key: DictKey }[] = [
@@ -48,55 +70,13 @@ const DEFAULT_SORT: Sort = "popular";
 /** Rank given to a product with no sales, so it sorts after every ranked one. */
 const UNRANKED = Number.MAX_SAFE_INTEGER;
 
-/**
- * The two filter boxes' header glyphs, built once. Inline JSX would be a fresh
- * element on every render, which is exactly the prop that would defeat the
- * memo on CategoryFilterGroup — the one place it matters, since the store
- * re-renders on every keystroke in the search field.
- */
-const TYPE_BOX_ICON = <Package size={15} />;
-const THEME_BOX_ICON = <Heart size={15} />;
+/** The two rows of filters: what a thing is, and what it is about. */
+const TYPE_ROW = { "--c": "var(--brand)" } as CSSVars;
+const THEME_ROW = { "--c": "var(--accent-2)", "--c-ink": "var(--accent-2-ink)" } as CSSVars;
 
 /**
- * Whether a product satisfies ONE of the two category boxes.
- *
- * Inside a box the codes are OR-ed, and each one is either taken whole or
- * narrowed by the subfilters picked under it — so "all of Football" plus "only
- * Hollow Knight from Games" returns every football item AND the Hollow Knight
- * games items, instead of the subfilter wiping out the other chip. A subfilter
- * whose parent chip isn't selected stands on its own.
- *
- * An empty box matches everything, which is what makes "stickers, no theme
- * chosen" mean "every sticker" rather than "nothing".
- *
- * The two boxes are then AND-ed by the caller: that is the whole point of the
- * split. `stickers` × `gaming` reads as "gaming stickers", where one flat chip
- * row could only ever say "stickers or gaming".
- */
-function matchesFilterBox(
-  p: Pick<Product, "category" | "categories" | "subcategories">,
-  activeCodes: string[],
-  subsByParent: Map<string, string[]>,
-): boolean {
-  if (activeCodes.length === 0 && subsByParent.size === 0) return true;
-
-  for (const code of activeCodes) {
-    if (!(p.categories.includes(code) || p.category === code)) continue;
-    const subs = subsByParent.get(code);
-    if (!subs || subs.length === 0) return true;
-    if (subs.some((sub) => p.subcategories.includes(sub))) return true;
-  }
-
-  for (const [parent, subs] of subsByParent) {
-    if (activeCodes.includes(parent)) continue;
-    if (subs.some((sub) => p.subcategories.includes(sub))) return true;
-  }
-
-  return false;
-}
-
-/**
- * The storefront catalogue.
+ * The storefront catalogue: a section page over every section at once, with the
+ * same banner, and two rows of filters instead of one.
  *
  * Filtering stays 100% client-side (the whole catalogue is already in the store
  * provider), but every SHAREABLE filter lives in the URL rather than in local
@@ -104,11 +84,14 @@ function matchesFilterBox(
  * work for free. Only genuinely local UI (open dropdown, per-page preference)
  * stays in React state.
  *
- * Categories are shown in two boxes — product type and theme — and every
+ * Categories are shown in two rows — product type and theme — and every
  * filter group is multi-select: OR within a group, AND across groups. So
  * (stickers OR posters) AND (anime OR games) AND the side panel's fandom,
  * waterproof and price. Results come from a single pass over the unique product
  * list, so an item matching two selected filters still appears exactly once.
+ *
+ * With one section picked the page is that section's: its name and picture on
+ * the banner, its falling shapes, its music (lib/filters.ts, openSections).
  */
 export function StoreView({
   popularity = [],
@@ -116,17 +99,17 @@ export function StoreView({
   /** product ids by units ordered, most first — see getPopularityRanking() */
   popularity?: string[];
 }) {
-  const { t, lang, products, categories, subcategories, fandoms } = useStore();
+  const { t, lang, products, categories, subcategories, fandoms, sectionStyles } = useStore();
   const { isAdmin, ready } = useAuth();
-  const router = useRouter();
-  const pathname = usePathname();
   // Read from the URL here (not on the server) so /store stays prerenderable.
   const searchParams = useSearchParams();
 
   const [addOpen, setAddOpen] = useState(false);
   const [filtersManagerOpen, setFiltersManagerOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [subMenuFor, setSubMenuFor] = useState<string | null>(null);
+  const [styling, setStyling] = useState(false);
+  /** looks the admin just saved, until the page arrives with them */
+  const [saved, setSaved] = useState<Record<string, SectionStyle>>({});
 
   /* ----------------------- filters, derived from the URL ------------------ */
 
@@ -134,10 +117,10 @@ export function StoreView({
   const knownFandoms = useMemo(() => new Set(fandoms.map((f) => f.code)), [fandoms]);
 
   /**
-   * The two filter boxes. Both live in the SAME `category` URL param — the
-   * grouping is a property of the taxonomy, not of the link — so every URL
-   * shared before the split, every home-page chip and every "show all" rail
-   * button keeps working untouched.
+   * The two rows. Both live in the SAME `category` URL param — the grouping is a
+   * property of the taxonomy, not of the link — so every URL shared before the
+   * split, every home-page chip and every "show all" rail button keeps working
+   * untouched.
    */
   const { types: typeCats, themes: themeCats } = useMemo(
     () => splitCategoryGroups(categories),
@@ -145,12 +128,13 @@ export function StoreView({
   );
   const typeCodes = useMemo(() => new Set(typeCats.map((c) => c.code)), [typeCats]);
   /**
-   * Anything that isn't a known product type belongs to the theme box — the
+   * Anything that isn't a known product type belongs to the theme row — the
    * same rule defaultCategoryGroup() applies server-side. A code we can't place
    * (an orphaned subfilter, a category deleted mid-session) then still filters,
-   * instead of falling between the two boxes and being silently ignored.
+   * instead of falling between the two rows and being silently ignored.
    */
-  const isTypeCode = useCallback((code: string) => typeCodes.has(code), [typeCodes]);
+  const isType = useCallback((code: string) => typeCodes.has(code), [typeCodes]);
+  const isTheme = useCallback((code: string) => !typeCodes.has(code), [typeCodes]);
   /** subcategory code → its parent category code */
   const subParent = useMemo(
     () => new Map(subcategories.map((s) => [s.code, s.categoryCode])),
@@ -166,44 +150,19 @@ export function StoreView({
   }, [searchParams, knownCategories]);
 
   // Any KNOWN subcategory counts, even when its parent chip isn't selected —
-  // a subfilter can stand on its own (see matchesTaxonomy below).
+  // a subfilter can stand on its own (see rowFilter).
   const activeSubcategories = useMemo(() => {
     const raw = parseListParam(searchParams.get("subcategory"));
     if (subParent.size === 0) return raw;
     return raw.filter((code) => subParent.has(code));
   }, [searchParams, subParent]);
 
-  /** Selected subcategories bucketed under the category they belong to. */
-  const selectedSubsByParent = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const code of activeSubcategories) {
-      const parent = subParent.get(code);
-      if (!parent) continue;
-      const arr = m.get(parent) ?? [];
-      arr.push(code);
-      m.set(parent, arr);
-    }
-    return m;
-  }, [activeSubcategories, subParent]);
-
-  const activeTypes = useMemo(
-    () => activeCategories.filter(isTypeCode),
-    [activeCategories, isTypeCode],
+  const picked = useMemo<Picked>(
+    () => ({ category: activeCategories, subcategory: activeSubcategories }),
+    [activeCategories, activeSubcategories],
   );
-  const activeThemes = useMemo(
-    () => activeCategories.filter((c) => !isTypeCode(c)),
-    [activeCategories, isTypeCode],
-  );
-
-  /** The selected subfilters, split by which box their parent chip sits in. */
-  const typeSubs = useMemo(
-    () => new Map([...selectedSubsByParent].filter(([parent]) => isTypeCode(parent))),
-    [selectedSubsByParent, isTypeCode],
-  );
-  const themeSubs = useMemo(
-    () => new Map([...selectedSubsByParent].filter(([parent]) => !isTypeCode(parent))),
-    [selectedSubsByParent, isTypeCode],
-  );
+  const pickedTypes = useMemo(() => pickedIn(picked, isType, subParent), [picked, isType, subParent]);
+  const pickedThemes = useMemo(() => pickedIn(picked, isTheme, subParent), [picked, isTheme, subParent]);
 
   const activeFandoms = useMemo(() => {
     const raw = parseListParam(searchParams.get("fandom"));
@@ -245,19 +204,20 @@ export function StoreView({
   /**
    * Patch the query string. Any filter change drops `page` (a new result set
    * always starts at page 1) unless the patch sets the page itself.
-   * `replace` avoids a history entry for continuous inputs; `scroll` is only
-   * wanted when paging.
+   * `replace` avoids a history entry for continuous inputs.
    */
   const applyFilters = useCallback(
-    (patch: Record<string, ParamValue>, opts?: { replace?: boolean; scroll?: boolean }) => {
-      const query = withParams(searchParams, { page: null, ...patch });
-      const url = query ? `${pathname}?${query}` : pathname;
-      const options = { scroll: opts?.scroll ?? false };
-      if (opts?.replace) router.replace(url, options);
-      else router.push(url, options);
-    },
-    [pathname, router, searchParams],
+    (patch: Record<string, ParamValue>, opts?: { replace?: boolean }) =>
+      showQuery(withParams(searchParams, { page: null, ...patch }), opts),
+    [searchParams],
   );
+
+  /** The next page starts at its first row, not where the last one ended. */
+  const resultsRef = useRef<HTMLDivElement>(null);
+  function turnPage(page: number) {
+    applyFilters({ page: page > 1 ? page : null });
+    resultsRef.current?.scrollIntoView({ behavior: "instant", block: "start" });
+  }
 
   // Continuous inputs: instant locally, written to the URL once the user pauses.
   const [searchInput, setSearchInput] = useDebouncedUrlValue(
@@ -279,63 +239,11 @@ export function StoreView({
     ),
   );
 
-  // Every handler the two memoised filter boxes receive is a useCallback: the
-  // store re-renders on each keystroke in the search field, and an inline arrow
-  // would hand the boxes a new prop each time and re-render every chip in the
-  // shop for nothing.
-  const toggleCategory = useCallback((code: string) => {
-    const nextCategories = toggleInList(activeCategories, code);
-    // Un-selecting a category takes its subcategories with it. When nothing is
-    // left selected the subfilters are kept: they stand on their own, and
-    // dropping them would silently widen the results the shopper just narrowed.
-    const nextSubs =
-      nextCategories.length === 0
-        ? activeSubcategories
-        : activeSubcategories.filter((s) => {
-            const parent = subParent.get(s);
-            return parent ? nextCategories.includes(parent) : false;
-          });
-    setSubMenuFor(null);
-    // `cat` is cleared alongside: it is the legacy single-category key, and an
-    // empty `category` drops out of the URL entirely — leaving a stale `cat`
-    // behind to resurface as the filter the shopper had just switched off.
-    applyFilters({ category: nextCategories, cat: null, subcategory: nextSubs });
-  }, [activeCategories, activeSubcategories, subParent, applyFilters]);
-
-  const toggleSubcategory = useCallback(
-    (code: string) => applyFilters({ subcategory: toggleInList(activeSubcategories, code) }),
-    [activeSubcategories, applyFilters],
-  );
-
-  /** Clear every subcategory belonging to one category chip. */
-  const clearSubcategoriesOf = useCallback(
-    (categoryCode: string) =>
-      applyFilters({
-        subcategory: activeSubcategories.filter((s) => subParent.get(s) !== categoryCode),
-      }),
-    [activeSubcategories, subParent, applyFilters],
-  );
-
-  /**
-   * The "all" chip of ONE box: clears that box's chips and their subfilters and
-   * leaves the other box exactly as it was, so clearing the product types of a
-   * "gaming stickers" view widens it to all gaming rather than to everything.
-   */
-  const clearCategoryBox = useCallback(
-    (box: "type" | "theme") => {
-      const keep = (code: string) => (box === "type" ? !isTypeCode(code) : isTypeCode(code));
-      setSubMenuFor(null);
-      applyFilters({
-        category: activeCategories.filter(keep),
-        cat: null,
-        subcategory: activeSubcategories.filter((s) => {
-          const parent = subParent.get(s);
-          return parent ? keep(parent) : true;
-        }),
-      });
-    },
-    [activeCategories, activeSubcategories, subParent, applyFilters, isTypeCode],
-  );
+  // `cat` is cleared alongside: it is the legacy single-category key, and an
+  // empty `category` drops out of the URL entirely — leaving a stale `cat`
+  // behind to resurface as the filter the shopper had just switched off.
+  const applyPicked = (next: Picked) =>
+    applyFilters({ category: next.category, cat: null, subcategory: next.subcategory });
 
   /** The side panel's filters (fandom / waterproof / price) back to defaults. */
   function clearFilters() {
@@ -390,7 +298,7 @@ export function StoreView({
   /* ------------------------------- results -------------------------------- */
 
   /**
-   * Both boxes at once: OR inside each, AND between them.
+   * Both rows at once: OR inside each, AND between them.
    *
    *   stickers                     → every sticker
    *   stickers + gaming            → gaming stickers only
@@ -399,10 +307,9 @@ export function StoreView({
    *   gaming (no type chosen)      → every sticker, poster, brooch and medal
    *                                  that is about games
    */
-  const matchesTaxonomy = useCallback(
-    (p: (typeof products)[number]) =>
-      matchesFilterBox(p, activeTypes, typeSubs) && matchesFilterBox(p, activeThemes, themeSubs),
-    [activeTypes, typeSubs, activeThemes, themeSubs],
+  const { matchesType, matchesTheme } = useMemo(
+    () => ({ matchesType: rowFilter(pickedTypes, subParent), matchesTheme: rowFilter(pickedThemes, subParent) }),
+    [pickedTypes, pickedThemes, subParent],
   );
 
   const filtered = useMemo(() => {
@@ -410,7 +317,7 @@ export function StoreView({
     const list = products.filter((p) => {
       // Category/subcategory first; fandom, waterproof, price and search then
       // narrow that selection further (AND).
-      if (!matchesTaxonomy(p)) return false;
+      if (!matchesType(p) || !matchesTheme(p)) return false;
       if (activeFandoms.length > 0 && !activeFandoms.some((f) => p.fandoms.includes(f))) {
         return false;
       }
@@ -449,7 +356,8 @@ export function StoreView({
     });
   }, [
     products,
-    matchesTaxonomy,
+    matchesType,
+    matchesTheme,
     activeFandoms,
     waterproof,
     urlMaxPrice,
@@ -459,48 +367,31 @@ export function StoreView({
     popularityRank,
   ]);
 
-  // Subcategories grouped by their parent category → drives the per-chip menu.
-  const subsByCat = useMemo(() => {
-    const m = new Map<string, SubcategoryInfo[]>();
-    for (const s of subcategories) {
-      const arr = m.get(s.categoryCode) ?? [];
-      arr.push(s);
-      m.set(s.categoryCode, arr);
-    }
-    return m;
-  }, [subcategories]);
-
+  // Each row's chips are what the OTHER row leaves to find: with stickers picked,
+  // the subjects are the ones that have stickers, each with how many. That is how
+  // the two narrow each other, said without a sentence of explanation.
   const typeChips = useMemo(
-    () =>
-      typeCats.map((c) => ({
-        code: c.code,
-        label: lang === "ar" ? c.nameAr : c.nameEn,
-        icon: c.icon,
-      })),
-    [typeCats, lang],
+    () => chipsFor(typeCats, subcategories, products.filter(matchesTheme), pickedTypes, lang),
+    [typeCats, subcategories, products, matchesTheme, pickedTypes, lang],
   );
   const themeChips = useMemo(
-    () =>
-      themeCats.map((c) => ({
-        code: c.code,
-        label: lang === "ar" ? c.nameAr : c.nameEn,
-        icon: c.icon,
-      })),
-    [themeCats, lang],
+    () => chipsFor(themeCats, subcategories, products.filter(matchesType), pickedThemes, lang),
+    [themeCats, subcategories, products, matchesType, pickedThemes, lang],
   );
 
-  const subLabel = useCallback(
-    (code: string) => {
-      const s = subcategories.find((x) => x.code === code);
-      return s ? (lang === "ar" ? s.nameAr : s.nameEn) : code;
-    },
-    [subcategories, lang],
-  );
+  /* ------------------------------- the look ------------------------------- */
 
-  // Stable callbacks so the two memoised boxes don't re-render on every
-  // keystroke in the search field.
-  const clearTypeBox = useCallback(() => clearCategoryBox("type"), [clearCategoryBox]);
-  const clearThemeBox = useCallback(() => clearCategoryBox("theme"), [clearCategoryBox]);
+  const { heroOf } = useSectionHeroes(popularity);
+  const layers = useMemo(
+    () => openSections(pickedThemes, pickedTypes, subParent),
+    [pickedThemes, pickedTypes, subParent],
+  );
+  useOpenSections(layers);
+  /** the section whose name is on the banner: the store's own until one is picked */
+  const shownSection = layers.at(-1) ?? STORE_SECTION;
+  const hero = useMemo(() => heroOf(shownSection)!, [heroOf, shownSection]);
+  const styles = { ...sectionStyles, ...saved };
+  const styleOf = (code: string) => styles[code] ?? emptySectionStyle(code);
 
   /* ------------------------------ pagination ------------------------------ */
 
@@ -518,21 +409,23 @@ export function StoreView({
   const current = Math.min(urlPage, totalPages);
   const pageItems = filtered.slice((current - 1) * pageSize, current * pageSize);
 
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-      {/* Everything that narrows the catalogue: search, sort, the filter
-          drawer's handle, and the two category boxes.
+  const admin = ready && isAdmin;
 
-          The tour spotlights the two halves SEPARATELY — #tour-toolbar then
-          #tour-categories. One step over the lot needed a paragraph to cover
-          six controls and two filter groups, which is more than anyone reads
-          standing in a shop; split, each stop is two sentences about the thing
-          it is lighting up. This wrapper carries no styles, so the layout is
-          the same either way. */}
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6" style={{ "--c": hero.accent } as CSSVars}>
+      <SectionHero
+        {...hero}
+        code={shownSection}
+        sectionStyle={layeredStyle(styles, STORE_SECTION, layers)}
+        onEdit={admin ? () => setStyling(true) : undefined}
+      />
+
+      {/* Everything that narrows the catalogue. The tour spotlights the search and
+          the two rows separately (#tour-toolbar, #tour-categories), so each stop is
+          two sentences about the thing it is lighting up. */}
       <div>
-        {/* Toolbar — search, sort and the filter drawer's handle. */}
-        <div id="tour-toolbar" className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[200px] flex-1">
+        <div id="tour-toolbar" className="mt-5 flex items-center gap-2.5">
+          <div className="relative min-w-0 flex-1">
             <span className="pointer-events-none absolute inset-y-0 start-3.5 grid place-items-center text-ink-3">
               <Search size={17} />
             </span>
@@ -551,36 +444,15 @@ export function StoreView({
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder={t("store.searchPlaceholder")}
               aria-label={t("store.searchPlaceholder")}
-              className="h-11 w-full rounded-xl border border-line bg-surface ps-10 pe-9 text-sm text-ink outline-none transition placeholder:text-ink-3 focus:border-brand"
+              className="h-11 w-full rounded-full border border-line bg-surface ps-10 pe-9 text-sm text-ink outline-none transition placeholder:text-ink-3 focus:border-brand"
             />
           </div>
-
-          {/* Sort */}
-          <label className="relative">
-            <span className="sr-only">{t("store.sort")}</span>
-            <select
-              value={sort}
-              onChange={(e) =>
-                applyFilters({ sort: e.target.value === DEFAULT_SORT ? null : e.target.value })
-              }
-              className="tap h-11 cursor-pointer appearance-none rounded-xl border border-line bg-surface ps-4 pe-9 text-sm font-semibold text-ink-2 outline-none transition hover:border-brand focus:border-brand"
-            >
-              {SORT_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {t(o.key)}
-                </option>
-              ))}
-            </select>
-            <span className="pointer-events-none absolute inset-y-0 end-3 grid place-items-center text-ink-3">
-              ▾
-            </span>
-          </label>
 
           {/* Filter toggle */}
           <button
             type="button"
             onClick={() => setFiltersOpen((v) => !v)}
-            className={`tap flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition ${
+            className={`tap flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-bold transition ${
               filtersOpen || hasActiveFilters
                 ? "border-brand bg-brand-soft text-brand"
                 : "border-line bg-surface text-ink-2 hover:border-brand hover:text-brand"
@@ -593,7 +465,7 @@ export function StoreView({
         </div>
 
         {/* Admin shortcuts — two equal buttons on phones, inline-right on desktop */}
-        {ready && isAdmin && (
+        {admin && (
           <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
             <button
               type="button"
@@ -614,72 +486,61 @@ export function StoreView({
           </div>
         )}
 
-        {/* The category filter, in two boxes.
-
-            One flat run of chips could not say what it meant: "stickers" and
-            "games" sat side by side as if they were the same kind of choice,
-            and picking both widened the results instead of narrowing them.
-            Split, each box answers one question — what is it, what is it about
-            — and the two AND together, which is what a shopper looking for
-            "game stickers" was trying to say all along.
-
-            The boxes carry their own accents (warm brand / cool blue) so the
-            separation registers before any label is read, and they stack on a
-            phone and sit side by side from lg up. */}
-        <div id="tour-categories">
-          <div className="stagger mt-4 grid gap-3 lg:grid-cols-2">
-            <CategoryFilterGroup
-              tone="brand"
-              title={t("store.groupType")}
-              hint={t("store.groupTypeHint")}
-              icon={TYPE_BOX_ICON}
-              allLabel={t("cat.all")}
-              chips={typeChips}
-              active={activeTypes}
-              subsByCat={subsByCat}
-              activeSubcategories={activeSubcategories}
-              subLabel={subLabel}
-              subMenuLabel={t("store.subcategory")}
-              openMenuFor={subMenuFor}
-              onOpenMenu={setSubMenuFor}
-              onToggle={toggleCategory}
-              onClearGroup={clearTypeBox}
-              onToggleSub={toggleSubcategory}
-              onClearSubsOf={clearSubcategoriesOf}
-            />
-            <CategoryFilterGroup
-              tone="sky"
-              title={t("store.groupTheme")}
-              hint={t("store.groupThemeHint")}
-              icon={THEME_BOX_ICON}
-              allLabel={t("cat.all")}
-              chips={themeChips}
-              active={activeThemes}
-              subsByCat={subsByCat}
-              activeSubcategories={activeSubcategories}
-              subLabel={subLabel}
-              subMenuLabel={t("store.subcategory")}
-              openMenuFor={subMenuFor}
-              onOpenMenu={setSubMenuFor}
-              onToggle={toggleCategory}
-              onClearGroup={clearThemeBox}
-              onToggleSub={toggleSubcategory}
-              onClearSubsOf={clearSubcategoriesOf}
-            />
-          </div>
-
-          {/* How the two boxes combine — the one thing the layout can't say on
-              its own, and the only reason a shopper would think to use both.
-              Inside the tour target with the boxes, so the step that explains
-              the AND lights up the sentence that states it. */}
-          <p className="mt-2 text-[11px] leading-relaxed text-ink-3">{t("store.groupsHint")}</p>
+        {/* The categories in two rows, because "stickers" and "games" aren't the
+            same kind of choice: one says what a thing is, the other what it is
+            about, and the two together find game stickers. */}
+        <div id="tour-categories" className="mt-5 space-y-3">
+          <QuickPicks picked={picked} onPick={applyPicked}>
+            {(shown, pick) =>
+              (
+                [
+                  { label: "store.groupType", chips: typeChips, inRow: isType, style: TYPE_ROW },
+                  { label: "store.groupTheme", chips: themeChips, inRow: isTheme, style: THEME_ROW },
+                ] as const
+              ).map((row) => {
+                const on = pickedIn(shown, row.inRow, subParent);
+                return (
+                  <ChipRow
+                    key={row.label}
+                    label={t(row.label)}
+                    allLabel={t("cat.all")}
+                    partsLabel={t("store.subcategory")}
+                    chips={row.chips}
+                    active={[...on.category, ...on.subcategory]}
+                    onToggle={(code) => pick(pressChip(shown, code, subParent))}
+                    onClear={() => pick(clearRow(shown, row.inRow, subParent))}
+                    onPart={(code) => pick(pressPart(shown, code, subParent))}
+                    onWhole={(code) => pick(pressWhole(shown, code, subParent))}
+                    style={row.style}
+                  />
+                );
+              })
+            }
+          </QuickPicks>
         </div>
       </div>
 
-      {/* Result count */}
-      <p className="mt-4 text-xs font-semibold text-ink-3">
-        {filtered.length} {t("store.results")}
-      </p>
+      {/* Result count, and the order they come in */}
+      <div ref={resultsRef} className="mt-4 flex scroll-mt-28 items-center justify-between gap-3">
+        <p className="text-xs font-semibold tabular-nums text-ink-3">
+          {filtered.length} {t("store.results")}
+        </p>
+        <label className="relative">
+          <span className="sr-only">{t("store.sort")}</span>
+          <select
+            value={sort}
+            onChange={(e) => applyFilters({ sort: e.target.value === DEFAULT_SORT ? null : e.target.value })}
+            className="tap h-10 cursor-pointer appearance-none rounded-full border border-line bg-surface ps-4 pe-9 text-[13px] font-semibold text-ink-2 outline-none transition hover:border-brand focus:border-brand"
+          >
+            {SORT_OPTIONS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {t(o.key)}
+              </option>
+            ))}
+          </select>
+          <span className="pointer-events-none absolute inset-y-0 end-3.5 grid place-items-center text-ink-3">▾</span>
+        </label>
+      </div>
 
       {/* Content */}
       <div className="mt-3 flex gap-5">
@@ -703,12 +564,14 @@ export function StoreView({
             <>
               <div
                 id="tour-catalog"
-                // Keyed on the page AND the filter signature so the stagger
+                // Keyed on the page AND on how many are found, so the stagger
                 // replays whenever the contents actually change — paging or
                 // filtering then reads as a new set arriving rather than the
                 // old one silently swapping underneath. React remounts the
-                // grid, which is what restarts the animation.
-                key={`${current}:${pageItems.length}`}
+                // grid, which is what restarts the animation. Not on how many
+                // are SHOWN: a wide screen goes from 20 to 32 right after the
+                // page opens, and drew every card twice.
+                key={`${current}:${Math.min(filtered.length, 20)}`}
                 className="stagger grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4"
               >
                 {current === 1 && (
@@ -730,7 +593,7 @@ export function StoreView({
                 <Pagination
                   current={current}
                   totalPages={totalPages}
-                  onChange={(p) => applyFilters({ page: p > 1 ? p : null }, { scroll: true })}
+                  onChange={turnPage}
                   prevLabel={t("store.prev")}
                   nextLabel={t("store.next")}
                 />
@@ -792,17 +655,29 @@ export function StoreView({
         </aside>
       </div>
 
-      {ready && isAdmin && (
+      {admin && (
         <>
           <ProductEditorModal
             open={addOpen}
             onClose={() => setAddOpen(false)}
-            onSaved={() => router.refresh()}
           />
           <FilterManagerModal
             open={filtersManagerOpen}
             onClose={() => setFiltersManagerOpen(false)}
           />
+          {styling && (
+            <SectionEditorModal
+              name={hero.title}
+              saved={styleOf(shownSection)}
+              under={layers.length > 1 ? styleOf(layers[0]) : undefined}
+              hero={hero}
+              onClose={() => setStyling(false)}
+              onSaved={(style) => {
+                setStyling(false);
+                setSaved((prev) => ({ ...prev, [style.code]: style }));
+              }}
+            />
+          )}
         </>
       )}
     </div>

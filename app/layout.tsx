@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cairo } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { LangScript } from "@/components/layout/lang-script";
 import { JsonLd } from "@/components/seo/json-ld";
@@ -15,13 +15,12 @@ import {
   getSubcategories,
   getFandoms,
   getOffers,
-  getCustomPricing,
   getVolumeTiers,
   getSiteSettings,
   getFeaturedGroups,
+  getSpecialProducts,
+  getSectionStyles,
 } from "@/lib/data/catalog";
-import { getSpecialProducts } from "@/lib/data/special";
-import { getSectionStyles } from "@/lib/data/sections";
 import { ManualOrderModal } from "@/components/layout/manual-order-modal";
 import { Ticker } from "@/components/layout/ticker";
 import { Header } from "@/components/layout/header";
@@ -32,6 +31,7 @@ import { MobileTabBar } from "@/components/layout/mobile-tab-bar";
 import { FloatingCart } from "@/components/layout/floating-cart";
 import { VisitTracker } from "@/components/layout/visit-tracker";
 import { InstallPrompt } from "@/components/layout/install-prompt";
+import { PushPrompt } from "@/components/layout/push-prompt";
 import { OfflineBanner } from "@/components/layout/offline-banner";
 import { DeviceIdKeeper } from "@/components/layout/device-id-keeper";
 import { TourProvider } from "@/components/tour/tour-provider";
@@ -39,15 +39,22 @@ import { SeasonLayer } from "@/components/season/snow-field";
 import { SectionSound } from "@/components/sections/section-sound";
 import { WelcomeBack } from "@/components/home/welcome-back";
 
-const cairo = Cairo({
-  subsets: ["arabic", "latin"],
-  variable: "--font-cairo",
+/**
+ * IBM Plex Sans Arabic, cut down to the letters the shop writes in: half of what
+ * the full files weigh. How, and under what licence: app/fonts/LICENSE.txt.
+ *
+ * Three weights, and a page downloads only those it uses. `font-medium` is drawn
+ * with the regular, `font-extrabold` and `font-black` with the bold, which is
+ * the heaviest there is.
+ */
+const siteFont = localFont({
+  src: [
+    { path: "./fonts/rofoof-sans-400.woff2", weight: "400" },
+    { path: "./fonts/rofoof-sans-600.woff2", weight: "600" },
+    { path: "./fonts/rofoof-sans-700.woff2", weight: "700" },
+  ],
+  variable: "--font-site",
   display: "swap",
-  // No `weight` list: Cairo is a variable font (wght 200–1000), so one file per
-  // subset already carries every weight. Naming six of them only multiplied the
-  // @font-face rules — eighteen of them pointing at the same three files —
-  // without changing a single byte downloaded.
-  //
   // `preload: false` because the hint never arrived in time to be worth
   // anything. Next emits font preloads through the RSC flight stream, which
   // React only processes once the main bundle has run; by then the stylesheet
@@ -140,7 +147,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     subcategories,
     fandoms,
     offers,
-    customPricing,
     volumeTiers,
     siteSettings,
     featuredGroups,
@@ -153,7 +159,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     getSubcategories(),
     getFandoms(),
     getOffers(),
-    getCustomPricing(),
     getVolumeTiers(),
     getSiteSettings(),
     getFeaturedGroups(),
@@ -162,7 +167,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   ]);
 
   return (
-    <html lang="ar" dir="rtl" className={`${cairo.variable} h-full`} suppressHydrationWarning>
+    <html lang="ar" dir="rtl" className={`${siteFont.variable} h-full`} suppressHydrationWarning>
       <head>
         {/* Runs during <head> parsing — before the body paints — so English
             visitors never flash RTL. Memoized so it never re-renders client-side. */}
@@ -188,7 +193,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               offers={offers}
               volumeTiers={volumeTiers}
               siteSettings={siteSettings}
-              customPricing={customPricing}
               specialProducts={specialProducts}
               sectionStyles={sectionStyles}
               initialAnnouncement={announcement}
@@ -218,6 +222,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 <SectionSound />
                 {/* What someone missed, when they've been away a while */}
                 <WelcomeBack />
+                {/* Notifications on the phone: kept right, and asked for */}
+                <PushPrompt />
                 <OfflineBanner />
                 {/* Renders nothing — keeps the coupon device marker alive */}
                 <DeviceIdKeeper />

@@ -1,5 +1,6 @@
 /*
- * Service worker — installability, plus a cache for storage images.
+ * Service worker — installability, notifications on the phone (at the end),
+ * and a cache for storage images.
  *
  * It still caches NOTHING of the storefront itself. The shop is server-rendered
  * with ISR/revalidation, and a cached page or API response would mean serving
@@ -122,6 +123,105 @@ self.addEventListener("fetch", (event) => {
         trim(cache);
       }
       return response;
+    })(),
+  );
+});
+
+/* -------------------------------- notifications ------------------------------- *
+ * Sent by lib/push/send.ts to phones that asked for them (lib/push-client.ts).
+ */
+
+const windows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+
+/** Say something to an open page and wait briefly for its answer: null if none
+ *  comes, from a page still loading or one the phone has frozen. */
+function ask(page, message, ms) {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), ms);
+    port1.onmessage = (e) => {
+      clearTimeout(timer);
+      resolve(e.data);
+    };
+    page.postMessage(message, [port2]);
+  });
+}
+
+self.addEventListener("push", (event) => {
+  let message = {};
+  try {
+    message = event.data.json();
+  } catch {
+    // Shown all the same: a browser takes the permission back from a site that
+    // is sent something and shows nothing.
+  }
+  event.waitUntil(show(message));
+});
+
+async function show({ title, body, url, tag, lang }) {
+  // A page on screen updates its bell and plays the shop's own two notes; the
+  // phone needn't sound as well.
+  const visible = (await windows()).filter((w) => w.visibilityState === "visible");
+  const answers = await Promise.all(visible.map((w) => ask(w, { type: "rofoof:push" }, 700)));
+  await self.registration.showNotification(title || "رفوف", {
+    body: body || "",
+    icon: "/icon-192.png",
+    badge: "/badge-96.png",
+    lang: lang || "ar",
+    dir: lang === "en" ? "ltr" : "rtl",
+    data: { url: url || "/" },
+    // The same order moving on again takes the place of the last word on it.
+    ...(tag ? { tag, renotify: true } : {}),
+    ...(answers.some((a) => a && a.rang) ? { silent: true } : {}),
+  });
+  try {
+    const shown = await self.registration.getNotifications();
+    await self.navigator.setAppBadge?.(shown.length);
+  } catch {
+    /* the number on the app's icon is a nicety */
+  }
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(openAt(event.notification.data?.url || "/"));
+});
+
+async function openAt(path) {
+  const target = new URL(path, self.location.origin);
+  const href = target.origin === self.location.origin ? target.href : self.location.origin + "/";
+  const pages = await windows();
+  const page = pages.find((w) => w.visibilityState === "visible") ?? pages[0];
+  if (page) {
+    try {
+      const front = await page.focus();
+      // It goes there by itself, so the basket and the music carry on. A page
+      // that doesn't answer is loaded afresh.
+      const { pathname, search } = new URL(href);
+      if (!(await ask(front, { type: "rofoof:go", path: pathname + search }, 1500))) await front.navigate(href);
+      return;
+    } catch {
+      /* it can't be steered from here: open the shop anew */
+    }
+  }
+  await self.clients.openWindow(href);
+}
+
+// The browser gave this phone a new address on its own: pass it on.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const old = event.oldSubscription;
+      const key = old?.options?.applicationServerKey;
+      const now =
+        event.newSubscription ??
+        (key && (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })));
+      if (!now) return;
+      await fetch("/api/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...now.toJSON(), old: old?.endpoint }),
+      });
     })(),
   );
 });

@@ -12,6 +12,7 @@ import { KIND_KEY, specialLineSummary, specialLineTotal, type SpecialCartLine } 
 export function SpecialCartRow({ line }: { line: SpecialCartLine }) {
   const { t, lang, getSpecial } = useCatalog();
   const { removeSpecialOrder } = useStoreActions();
+  const product = getSpecial(line.specialId);
   const Icon = CUSTOM_TYPE_ICON[line.kind];
   const designs = line.sheets ? new Set(line.sheets.flatMap((s) => s.designs.map((d) => d.url))).size : (line.designs?.length ?? 0);
   const priced = line.manualTotal != null;
@@ -44,7 +45,7 @@ export function SpecialCartRow({ line }: { line: SpecialCartLine }) {
                 <Icon size={11} />
                 {t(KIND_KEY[line.kind])}
               </span>
-              <span className="text-[10px] font-semibold text-ink-3">{specialLineSummary(line, t)}</span>
+              <span className="text-[10px] font-semibold text-ink-3">{specialLineSummary(line, t, product)}</span>
               {line.waterproof && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-500/12 px-1.5 py-0.5 text-[9px] font-bold text-sky-600">
                   <Droplet size={9} /> {t("badge.waterproof")}
@@ -72,7 +73,7 @@ export function SpecialCartRow({ line }: { line: SpecialCartLine }) {
         {line.note && <ExpandableNote text={line.note} className="mt-1.5 text-[10px] text-ink-3" />}
         <div className="mt-auto flex items-center justify-end pt-2">
           <span className="text-sm font-extrabold tabular-nums" style={{ color: priced ? MANUAL_ORDER_COLOR : CUSTOM_ORDER_COLOR }}>
-            {formatPrice(specialLineTotal(line, getSpecial(line.specialId)), lang)}
+            {formatPrice(specialLineTotal(line, product), lang)}
           </span>
         </div>
       </div>

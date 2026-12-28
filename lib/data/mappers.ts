@@ -23,8 +23,8 @@ import type { OrderItemRow, OrderRow, ProductRow } from "@/lib/supabase/types";
  * category/fandom codes, package items, and volume-price tiers. Shared by the
  * public catalog and the admin inventory so the embed can never drift.
  */
-const productSelect = (itemColumns: string) =>
-  "*, product_fandoms(fandom_code), product_categories(category_code), " +
+const productSelect = (itemColumns: string, columns = "*") =>
+  `${columns}, product_fandoms(fandom_code), product_categories(category_code), ` +
   "product_subcategories(subcategory_code), " +
   `product_items(${itemColumns}), ` +
   "product_price_tiers(min_qty, unit_price)";
@@ -40,6 +40,21 @@ export const PRODUCT_SELECT = productSelect(`${ITEM_COLUMNS}, stock`);
  * without this every product read — the entire storefront — would fail.
  */
 export const PRODUCT_SELECT_LEGACY = productSelect(ITEM_COLUMNS);
+
+/**
+ * The public catalogue's select: the columns mapProduct() reads and nothing
+ * else. Whole rows also carry the print masters, the restock notes and the
+ * bookkeeping dates, a third of every read that no shopper's page uses.
+ */
+const PUBLIC_COLUMNS =
+  "id, name_ar, name_en, sub_ar, sub_en, price, emoji, images, image_url, music_url, music_title, " +
+  "color, category_code, badge, waterproof, waterproof_surcharge, allow_custom_image, kind, " +
+  "sold_out, is_active, stock, discount_percent, discount_fixed, volume_priced, is_featured, " +
+  "sort_order, created_at, description_ar, description_en, tags";
+/** Newest first: the strength of a product's music came with docs/00-RUN-THIS.sql. */
+const PUBLIC_SELECTS = [`${PUBLIC_COLUMNS}, music_volume`, PUBLIC_COLUMNS].map((columns) =>
+  productSelect(`${ITEM_COLUMNS}, stock`, columns),
+);
 
 /** PostgREST's undefined_column, i.e. "the migration hasn't been run yet". */
 export function isMissingColumn(error: { code?: string; message?: string } | null): boolean {
@@ -60,6 +75,16 @@ export async function selectProducts<T>(
   if (!isMissingColumn(withStock.error)) return withStock;
   return run(PRODUCT_SELECT_LEGACY);
 }
+
+/** The same for the public catalogue. A database that lacks one of the columns
+ *  it names gives whole rows instead. */
+export const selectPublicProducts: typeof selectProducts = async (run) => {
+  for (const select of PUBLIC_SELECTS) {
+    const lean = await run(select);
+    if (!isMissingColumn(lean.error)) return lean;
+  }
+  return selectProducts(run);
+};
 
 /** A products row joined with its fandom/category codes, items and tiers. */
 export type ProductRowWithFandoms = ProductRow & {
@@ -123,7 +148,13 @@ export function mapProduct(row: ProductRowWithFandoms): Product {
     // every print control in the dashboard simply has nothing to show yet.
     printImages: row.print_images ?? [],
     // Only where there is one: this list is on every page, for every shopper.
-    ...(row.music_url ? { musicUrl: row.music_url, ...(row.music_title ? { musicTitle: row.music_title } : {}) } : {}),
+    ...(row.music_url
+      ? {
+          musicUrl: row.music_url,
+          ...(row.music_title ? { musicTitle: row.music_title } : {}),
+          ...(row.music_volume ? { musicVolume: row.music_volume } : {}),
+        }
+      : {}),
     color: row.color,
     category: (categories[0] ?? row.category_code) as Category,
     categories,

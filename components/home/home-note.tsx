@@ -6,6 +6,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { HomeNoteEditor } from "@/components/home/home-note-editor";
 import { HomeNoteCard, noteFor } from "@/components/home/home-note-card";
 import { Pen, Plus } from "@/components/icons";
+import { noteStyle } from "@/lib/seasons";
 
 /**
  * The home page's note slot.
@@ -22,7 +23,6 @@ export function HomeNote() {
 
   const admin = ready && isAdmin;
   const note = siteSettings.homeNote;
-  const festive = siteSettings.season !== "none";
   const { text, dir } = noteFor(note, lang);
   const visible = note.active && !!text;
 
@@ -60,7 +60,7 @@ export function HomeNote() {
       <HomeNoteCard
         text={text}
         dir={dir}
-        festive={festive}
+        look={noteStyle(note, siteSettings.season)}
         actions={
           admin ? (
             <button

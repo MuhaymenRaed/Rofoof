@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getRecipients, NOTIFICATION_COLUMNS, toSent } from "@/lib/data/notifications";
 import { isMissingTable } from "@/lib/data/special";
+import { announceOrders, pushNotification, type PushProgress } from "@/lib/push/send";
 import { toAsciiDigits } from "@/lib/contact";
 import {
   NOTIFICATION_BODY_MAX,
@@ -56,6 +57,29 @@ export async function sendNotificationAction(
   if (error) return failure(error);
   const to = m.userId ? ((await getRecipients([m.userId])).get(m.userId) ?? { id: m.userId, name: "", phone: "" }) : null;
   return { ok: true, sent: toSent(data, to) };
+}
+
+/**
+ * Send a message on to the phones, a batch at a time: the dashboard calls again
+ * with `next` until it is null, so no one call grows with the number of phones.
+ */
+export async function pushNotificationAction(id: string, after: string | null): Promise<PushProgress | null> {
+  await requireAdmin();
+  const input = z.object({ id: z.string().uuid(), after: z.string().max(1000).nullable() }).safeParse({ id, after });
+  if (!input.success) return null;
+  try {
+    return await pushNotification(input.data.id, input.data.after);
+  } catch (e) {
+    console.error("[notifications] push failed:", e);
+    return null;
+  }
+}
+
+/** Tell customers' phones about orders just moved on together. */
+export async function announceOrdersAction(codes: string[]): Promise<void> {
+  const admin = await requireAdmin();
+  const input = z.array(z.string().max(40)).max(10).safeParse(codes);
+  if (input.success) await announceOrders(input.data, admin.id);
 }
 
 /** Take a message back: it leaves every bell it was in. */

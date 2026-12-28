@@ -1,18 +1,19 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   HOME_NOTE_MAX,
+  NOTE_STYLES,
   SEASON_IDS,
   noteLength,
   type HomeNote,
   type SeasonId,
 } from "@/lib/seasons";
 import { requireAdmin } from "@/lib/auth/dal";
-import { TAGS } from "@/lib/data/tags";
+import { refreshShop } from "@/lib/cache";
 
 const schema = z.object({
   ar: z.string().trim().max(200),
@@ -38,7 +39,7 @@ export async function updateAnnouncementAction(
   });
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.settings, "max");
+  await refreshShop("settings");
   revalidatePath("/");
   return { ok: true };
 }
@@ -57,8 +58,8 @@ function isMissingColumn(error: { code?: string } | null): boolean {
   return error?.code === "PGRST204" || error?.code === "42703";
 }
 
-function revalidateStorefront() {
-  revalidateTag(TAGS.settings, "max");
+async function revalidateStorefront() {
+  await refreshShop("settings");
   // The season dresses every page, so every page's cached HTML is stale.
   revalidatePath("/", "layout");
 }
@@ -80,7 +81,7 @@ export async function updateSeasonAction(input: {
     .eq("id", true);
   if (error) return { ok: false, error: isMissingColumn(error) ? "migration_missing" : error.message };
 
-  revalidateStorefront();
+  await revalidateStorefront();
   return { ok: true };
 }
 
@@ -104,6 +105,7 @@ const homeNoteSchema = z.object({
   ar: noteText,
   en: noteText,
   active: z.boolean(),
+  style: z.enum(["", ...NOTE_STYLES]),
 });
 
 /** Save the message under the home-page hero (admin). */
@@ -118,16 +120,18 @@ export async function updateHomeNoteAction(
   if (note.active && !note.ar && !note.en) return { ok: false, error: "note_empty" };
 
   const supabase = createAdminClient();
-  const { error } = await supabase
+  const row = { home_note_ar: note.ar, home_note_en: note.en, home_note_active: note.active };
+  let { error } = await supabase
     .from("settings")
-    .update({
-      home_note_ar: note.ar,
-      home_note_en: note.en,
-      home_note_active: note.active,
-    })
+    .update({ ...row, home_note_style: note.style })
     .eq("id", true);
+  // The style is newer than the message (docs/00-RUN-THIS.sql): one that nobody
+  // chose isn't worth refusing the message over.
+  if (isMissingColumn(error) && note.style === "") {
+    ({ error } = await supabase.from("settings").update(row).eq("id", true));
+  }
   if (error) return { ok: false, error: isMissingColumn(error) ? "migration_missing" : error.message };
 
-  revalidateStorefront();
+  await revalidateStorefront();
   return { ok: true, note };
 }

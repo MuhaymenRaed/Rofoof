@@ -220,6 +220,8 @@ export interface Database {
           /** the product's own mp3; absent until the 2026-12-27 SQL has been run */
           music_url?: string | null;
           music_title?: string | null;
+          /** absent until docs/00-RUN-THIS.sql has been run */
+          music_volume?: number | null;
           color: string;
           category_code: string;
           badge: BadgeType | null;
@@ -261,6 +263,7 @@ export interface Database {
           print_images?: string[] | null;
           music_url?: string;
           music_title?: string;
+          music_volume?: number;
           color?: string;
           category_code: string;
           badge?: BadgeType | null;
@@ -545,7 +548,7 @@ export interface Database {
            */
           /** artwork for THIS custom request alone (grouped, not pooled) */
           custom_images?: string[] | null;
-          /** special orders: sheet size, copies, medal sizes (lib/special.ts parseSpec) */
+          /** special orders: sheet size, copies, brooch sizes (lib/special.ts parseSpec) */
           custom_spec?: unknown;
           /** 'brooch' | 'sticker' | 'poster' | 'medal' | 'manual' */
           custom_kind?: string | null;
@@ -586,6 +589,11 @@ export interface Database {
           /** absent until the 2026-12-27 SQL has been run */
           price_per_sticker?: number | null;
           waterproof_extra: number | null;
+          /** these four are absent until docs/00-RUN-THIS.sql has been run */
+          sizes?: string | null;
+          music_url?: string | null;
+          music_title?: string | null;
+          music_volume?: number | null;
           is_active: boolean;
           is_deleted: boolean;
           sort_order: number;
@@ -605,6 +613,10 @@ export interface Database {
           price_small?: number | null;
           price_per_sticker?: number | null;
           waterproof_extra?: number | null;
+          sizes?: string;
+          music_url?: string;
+          music_title?: string;
+          music_volume?: number;
           is_active?: boolean;
           is_deleted?: boolean;
           sort_order?: number;
@@ -633,6 +645,9 @@ export interface Database {
           intro_active?: boolean | null;
           intro_url?: string | null;
           intro_title?: string | null;
+          /** these two are absent until docs/00-RUN-THIS.sql has been run */
+          music_volume?: number | null;
+          intro_volume?: number | null;
           updated_at: string;
         };
         Insert: {
@@ -652,6 +667,8 @@ export interface Database {
           intro_active?: boolean;
           intro_url?: string;
           intro_title?: string;
+          music_volume?: number;
+          intro_volume?: number;
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["section_styles"]["Insert"]>;
@@ -713,19 +730,47 @@ export interface Database {
        * run). See deliveryFeeFor().
        */
       /**
-       * One row per page a visitor opened. The table already existed, unused
-       * and empty; docs/visit-tracking.sql is what lets the storefront write to
-       * it. `visitor_id` is the anonymous device marker (lib/device-id.ts), so
-       * counting distinct ones counts browsers, never people.
+       * One row per page a visitor opened, written by the storefront
+       * (components/layout/visit-tracker.tsx). `visitor_id` is a random number
+       * the browser made for itself, so counting distinct ones counts browsers,
+       * never people.
        */
+      /** Phones that asked for notifications: server only (docs/00-RUN-THIS.sql). */
+      push_subscriptions: {
+        Row: {
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          user_id: string | null;
+          lang: string;
+          installed: boolean;
+          order_codes: string[];
+          created_at: string;
+          seen_at: string;
+        };
+        Insert: {
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          user_id?: string | null;
+          lang?: string;
+          installed?: boolean;
+          order_codes?: string[];
+          seen_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["push_subscriptions"]["Insert"]>;
+        Relationships: [];
+      };
       page_views: {
         Row: {
           id: string;
           page_path: string;
           visitor_id: string;
+          source: string | null;
+          device: string | null;
           created_at: string;
         };
-        Insert: { page_path: string; visitor_id: string };
+        Insert: { page_path: string; visitor_id: string; source?: string | null; device?: string | null };
         Update: Partial<{ page_path: string; visitor_id: string }>;
         Relationships: [];
       };
@@ -757,6 +802,8 @@ export interface Database {
           home_note_ar?: string;
           home_note_en?: string;
           home_note_active?: boolean;
+          /** absent until docs/00-RUN-THIS.sql has been run */
+          home_note_style?: string;
           featured_title_ar: string | null;
           featured_title_en: string | null;
           updated_at: string;
@@ -779,6 +826,7 @@ export interface Database {
           home_note_ar?: string;
           home_note_en?: string;
           home_note_active?: boolean;
+          home_note_style?: string;
           featured_title_ar?: string | null;
           featured_title_en?: string | null;
         };
@@ -821,8 +869,15 @@ export interface Database {
         Returns: Json;
       };
       dashboard_stats: { Args: Record<string, never>; Returns: Json };
-      /** Service role only: the shop's visits in one read (lib/data/visitors.ts). */
+      /** Changes whenever a row the storefront shows does (lib/data/shared-copy.ts). */
+      catalog_version: { Args: Record<string, never>; Returns: string };
+      /** Service role only: units ordered, by product id. */
+      sales_by_product: { Args: Record<string, never>; Returns: Record<string, number> };
+      /** Service role only: a period's visits, for the overview (lib/data/dashboard.ts). */
       visitor_report: { Args: { p_from: string; p_to: string }; Returns: Json };
+      /** Service role only: visits, sales and buyers of any days (lib/data/visitors.ts). */
+      shop_report: { Args: { p_from: string; p_to: string; p_counted: string }; Returns: Json };
+      /** The kinds checkout prices by size (docs/00-RUN-THIS.sql); missing until it runs. */
       admin_customers: {
         Args: { p_limit: number; p_offset: number };
         Returns: Json;

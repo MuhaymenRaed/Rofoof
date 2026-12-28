@@ -2,9 +2,8 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SectionView } from "@/components/sections/section-view";
-import { getCategories, getPopularityRanking } from "@/lib/data/catalog";
-import { getSectionStyles } from "@/lib/data/sections";
-import StoreLoading from "../../store/loading";
+import { StoreSkeleton } from "@/components/store/store-skeleton";
+import { getCategories, getPopularityRanking, getSectionStyles } from "@/lib/data/catalog";
 
 type Props = { params: Promise<{ code: string }> };
 
@@ -26,7 +25,7 @@ export default async function SectionPage({ params }: Props) {
   if (categories.length > 0 && !categories.some((c) => c.code === code)) notFound();
 
   return (
-    <Suspense fallback={<StoreLoading />}>
+    <Suspense fallback={<StoreSkeleton search={false} />}>
       {/* Keyed so moving between sections starts each one afresh. */}
       <SectionView key={code} code={code} popularity={popularity} />
     </Suspense>

@@ -472,6 +472,15 @@ export const Megaphone = (p: IconProps) => (
   </Base>
 );
 
+/** A game disc. */
+export const Disc = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="2.6" />
+    <path d="M12 6.2a5.8 5.8 0 0 1 5.8 5.8" />
+  </Base>
+);
+
 /** One icon per custom product type, shared by the shop and the dashboard so
  *  they never diverge. */
 export const CUSTOM_TYPE_ICON = {
@@ -479,4 +488,6 @@ export const CUSTOM_TYPE_ICON = {
   sticker: Sticker,
   poster: Photo,
   medal: Keychain,
+  disc: Disc,
+  other: Cube,
 } as const;

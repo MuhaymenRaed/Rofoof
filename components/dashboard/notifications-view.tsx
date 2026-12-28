@@ -7,6 +7,7 @@ import { ConfirmButton, ListMore, revealedRow, useCollapsible } from "@/componen
 import { BellRow } from "@/components/layout/bell-row";
 import { Megaphone, Search, Undo, X } from "@/components/icons";
 import {
+  pushNotificationAction,
   recallNotificationAction,
   searchRecipientsAction,
   sendNotificationAction,
@@ -110,11 +111,14 @@ function RecipientPicker({ value, onChange }: { value: Recipient | null; onChang
 export function NotificationsView({
   initial,
   missing,
+  phones,
   recipient,
 }: {
   initial: SentNotification[];
   /** docs/sections-and-notifications.sql hasn't been run */
   missing: boolean;
+  /** devices that turned notifications on; null before docs/00-RUN-THIS.sql */
+  phones: number | null;
   /** arrived from a customer's row, to write to them */
   recipient: Recipient | null;
 }) {
@@ -124,14 +128,18 @@ export function NotificationsView({
   const [form, setForm] = useState(EMPTY);
   const [sent, setSent] = useState(initial);
   const [error, setError] = useState<DictKey | null>(null);
-  const [justSent, setJustSent] = useState(false);
+  /** just sent, and how many phones it reached */
+  const [justSent, setJustSent] = useState<number | null>(null);
+  /** the message on its way to phones, how many have it, and where it stopped */
+  const [going, setGoing] = useState<{ id: string; reached: number; stoppedAt?: string | null } | null>(null);
   const [pending, startTransition] = useTransition();
+  const onItsWay = going !== null && going.stoppedAt === undefined;
   const historyRef = useRef<HTMLElement>(null);
   const list = useCollapsible(sent, historyRef);
 
   const set = (patch: Partial<typeof EMPTY>) => {
     setError(null);
-    setJustSent(false);
+    setJustSent(null);
     setForm((f) => ({ ...f, ...patch }));
   };
 
@@ -153,6 +161,30 @@ export function NotificationsView({
       ? "dash.notif.needTarget"
       : null;
 
+  /** On to the phones, a batch at a time; true once every one has been tried. */
+  async function sendToPhones(id: string, from: string | null, already: number): Promise<number | null> {
+    let reached = already;
+    let after = from;
+    setGoing({ id, reached });
+    do {
+      const step = await pushNotificationAction(id, after).catch(() => null);
+      if (!step) {
+        setGoing({ id, reached, stoppedAt: after });
+        return null;
+      }
+      reached += step.sent;
+      after = step.next;
+      setGoing({ id, reached });
+    } while (after);
+    setGoing(null);
+    return reached;
+  }
+
+  async function finish(id: string, from: string | null, already: number) {
+    const reached = await sendToPhones(id, from, already);
+    if (reached !== null) setJustSent(reached);
+  }
+
   function send() {
     if (missingPart) return setError(missingPart);
     setError(null);
@@ -164,7 +196,8 @@ export function NotificationsView({
       }
       setSent((prev) => [res.sent, ...prev]);
       setForm(EMPTY);
-      setJustSent(true);
+      setJustSent(0);
+      if (phones) void finish(res.sent.message.id, null, 0);
     });
   }
 
@@ -263,12 +296,34 @@ export function NotificationsView({
               {t(error)}
             </p>
           )}
-          {justSent && (
-            <p role="status" className="rounded-xl bg-emerald-500/12 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
-              {t("dash.notif.sent")}
+          {onItsWay ? (
+            <p role="status" className="rounded-xl bg-surface-2 px-3 py-2 text-xs font-bold tabular-nums text-ink-2">
+              {t("dash.notif.pushing").replace("{n}", String(going.reached))}
+            </p>
+          ) : going ? (
+            <div role="alert" className="flex items-center gap-3 rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-bold leading-relaxed text-amber-700 dark:text-amber-400">
+              <span className="flex-1">{t("dash.notif.pushStopped").replace("{n}", String(going.reached))}</span>
+              <button
+                type="button"
+                onClick={() => void finish(going.id, going.stoppedAt ?? null, going.reached)}
+                className="tap shrink-0 rounded-lg bg-surface px-3 py-2 text-ink transition hover:text-brand"
+              >
+                {t("dash.notif.pushResume")}
+              </button>
+            </div>
+          ) : (
+            justSent !== null && (
+              <p role="status" className="rounded-xl bg-emerald-500/12 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                {justSent > 0 ? t("dash.notif.pushed").replace("{n}", String(justSent)) : t("dash.notif.sent")}
+              </p>
+            )
+          )}
+          <SendButton confirm={audience === "all" && !missingPart} disabled={pending || missing || onItsWay} onSend={send} />
+          {phones !== null && (
+            <p className="text-center text-[11px] font-semibold leading-relaxed text-ink-3">
+              {t("dash.notif.phones").replace("{n}", String(phones))}
             </p>
           )}
-          <SendButton confirm={audience === "all" && !missingPart} disabled={pending || missing} onSend={send} />
         </div>
       </section>
 

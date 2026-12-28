@@ -6,6 +6,8 @@
  */
 
 const KEY = "rofoof.orders";
+/** Fired on the window when the list changes. */
+export const DEVICE_ORDERS_EVENT = "rofoof:orders";
 /** The bell's request takes no more than this; see app/api/bell. */
 export const MAX_DEVICE_ORDERS = 5;
 /** An order this old has long since arrived. */
@@ -42,4 +44,5 @@ export function rememberOrder(code: string, phone: string) {
   } catch {
     /* storage blocked: they can still track it by hand */
   }
+  window.dispatchEvent(new Event(DEVICE_ORDERS_EVENT));
 }

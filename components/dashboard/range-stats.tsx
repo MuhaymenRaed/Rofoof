@@ -16,6 +16,7 @@ import { formatPrice } from "@/lib/format";
 import { loadRangeStatsAction } from "@/lib/actions/dashboard";
 import type { RangeGrain, RangeStats } from "@/lib/data/dashboard";
 import type { DictKey } from "@/lib/i18n";
+import { COUNTING_SINCE } from "@/lib/visitors";
 
 const GRAINS: { id: RangeGrain; key: DictKey }[] = [
   { id: "day", key: "dash.daily" },
@@ -203,12 +204,16 @@ export function RangeStats() {
             </div>
           ))}
         </div>
-        {/* Visits are only counted from the moment docs/visit-tracking.sql is
-            run — before that the storefront's writes are refused by RLS. Said
-            once, and only while the figure is actually zero, so it disappears
-            of its own accord rather than nagging forever. */}
+        {/* Why the numbers may be zero or low, each said only while it is so:
+            nothing recorded at all, or a period that begins before every
+            visitor was being counted. */}
         {stats && stats.audience.visits === 0 && (
           <p className="mt-2 text-[11px] leading-snug text-ink-3">{t("dash.visitsHint")}</p>
+        )}
+        {stats && stats.audience.visits > 0 && value !== "" && `${value}-01-01`.slice(0, 10) < COUNTING_SINCE && (
+          <p className="mt-2 text-[11px] leading-snug text-ink-2">
+            {t("dash.visitsSince").replace("{day}", COUNTING_SINCE.split("-").reverse().join("/"))}
+          </p>
         )}
       </div>
 
