@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Snowflake } from "@/components/icons";
 import { layoutNote, type HomeNote, type NoteStyle } from "@/lib/seasons";
 import type { Lang } from "@/lib/i18n";
@@ -56,9 +55,8 @@ export function noteFor(note: Pick<HomeNote, "ar" | "en">, lang: Lang): { text: 
  * The message card itself — shared by the home page and the editor's preview,
  * so what the admin previews is exactly what shoppers get.
  *
- * Two looks, the admin's to choose: the shop's own (its red, its girl standing
- * on the shelf beside the words) and the Christmas one (frost, candy stripe, a
- * snowflake).
+ * One minimal card in two looks, the admin's to choose: the shop's own wears
+ * its red along the top edge, the Christmas one wears blue and a snowflake.
  */
 export function HomeNoteCard({
   text,
@@ -80,51 +78,35 @@ export function HomeNoteCard({
   // A placeholder is a hint, not a headline: it never sets larger than medium.
   const tier = empty ? 2 : layout.tier;
   const weight = tier <= 1 ? "font-black" : "font-extrabold";
-
-  if (look === "rofoof") {
-    return (
-      <div className="relative overflow-hidden rounded-3xl bg-[linear-gradient(135deg,#e8321a,#bf220f)] text-white card-shadow">
-        <div dir={dir} className="flex items-end gap-4 px-5 pt-6 sm:gap-8 sm:px-10 sm:pt-8">
-          <Image
-            src="/logo.png"
-            alt=""
-            width={132}
-            height={132}
-            className="-mb-1 w-[5.25rem] shrink-0 brightness-0 invert sm:w-[8.25rem]"
-          />
-          <div className={`min-w-0 flex-1 self-center pb-6 text-start sm:pb-8 ${empty ? "opacity-75" : ""}`}>
-            <p className={`max-w-[30ch] text-balance leading-[1.4] ${weight}`} style={{ fontSize: HEADLINE_SIZE[tier] }}>
-              {emphasize(headline, "text-[#ffdf5e]")}
-            </p>
-            {body && (
-              <p className="mt-2 max-w-[52ch] whitespace-pre-line text-pretty text-[13px] font-semibold leading-relaxed text-white/90 sm:text-sm">
-                {emphasize(body, "text-[#ffdf5e]")}
-              </p>
-            )}
-          </div>
-        </div>
-        <span aria-hidden="true" className="shelf-board" style={{ "--c": "#7d1607" } as CSSProperties} />
-        {actions}
-      </div>
-    );
-  }
+  const own = look === "rofoof";
 
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-accent-2-line bg-surface card-shadow">
-      <div aria-hidden="true" className="candy-stripe absolute inset-x-0 top-0 h-1.5 opacity-80" />
-      {/* A soft, frosty light from above. */}
+    <div
+      className={`relative overflow-hidden rounded-3xl border bg-surface card-shadow ${own ? "border-brand-line" : "border-accent-2-line"}`}
+    >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(85%_130%_at_50%_-15%,var(--accent-2-soft),transparent_70%)]"
+        className={`candy-stripe absolute inset-x-0 top-0 h-1.5 opacity-80 ${own ? "candy-stripe-red" : ""}`}
+      />
+      {/* A soft light from above, in the look's own colour. */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 ${
+          own
+            ? "bg-[radial-gradient(85%_130%_at_50%_-15%,var(--brand-soft),transparent_70%)]"
+            : "bg-[radial-gradient(85%_130%_at_50%_-15%,var(--accent-2-soft),transparent_70%)]"
+        }`}
       />
 
       <div dir={dir} className="relative px-6 pb-7 pt-8 text-center sm:px-12 sm:pb-9 sm:pt-10">
-        {/* Ornament: a hairline, the season's mark, a hairline. */}
-        <div aria-hidden="true" className="mx-auto mb-3 flex items-center justify-center gap-2.5 text-accent-2">
-          <span className="h-px w-8 bg-current opacity-30" />
-          <Snowflake size={16} />
-          <span className="h-px w-8 bg-current opacity-30" />
-        </div>
+        {/* The season's ornament: a hairline, its mark, a hairline. */}
+        {!own && (
+          <div aria-hidden="true" className="mx-auto mb-3 flex items-center justify-center gap-2.5 text-accent-2">
+            <span className="h-px w-8 bg-current opacity-30" />
+            <Snowflake size={16} />
+            <span className="h-px w-8 bg-current opacity-30" />
+          </div>
+        )}
 
         <p
           className={`mx-auto max-w-[30ch] text-balance leading-[1.4] ${weight} ${empty ? "text-ink-3" : "text-ink"}`}

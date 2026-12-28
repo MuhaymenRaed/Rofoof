@@ -413,8 +413,8 @@ export function OrdersBoard({
                   </div>
                   <p className="mt-0.5 truncate text-[13px] font-bold text-ink-2">
                     {o.customer}
-                    <span dir="ltr" className="ms-2 text-[11px] font-semibold text-ink-3">
-                      {o.phone}
+                    <span className="ms-2 text-[11px] font-semibold text-ink-3">
+                      <span dir="ltr">{o.phone}</span>
                     </span>
                   </p>
                   {requests.length > 0 && (

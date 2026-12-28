@@ -40,19 +40,15 @@ import { SectionSound } from "@/components/sections/section-sound";
 import { WelcomeBack } from "@/components/home/welcome-back";
 
 /**
- * IBM Plex Sans Arabic, cut down to the letters the shop writes in: half of what
- * the full files weigh. How, and under what licence: app/fonts/LICENSE.txt.
+ * Baloo Bhaijaan 2: round and full, like the shop's girl and its stickers. One
+ * file of 58 KB holds every weight from 400 to 800, cut down to the letters the
+ * shop writes in. How, and under what licence: app/fonts/LICENSE.txt.
  *
- * Three weights, and a page downloads only those it uses. `font-medium` is drawn
- * with the regular, `font-extrabold` and `font-black` with the bold, which is
- * the heaviest there is.
+ * `font-black` is drawn with the 800, the heaviest there is.
  */
 const siteFont = localFont({
-  src: [
-    { path: "./fonts/rofoof-sans-400.woff2", weight: "400" },
-    { path: "./fonts/rofoof-sans-600.woff2", weight: "600" },
-    { path: "./fonts/rofoof-sans-700.woff2", weight: "700" },
-  ],
+  src: "./fonts/baloo-bhaijaan-2.woff2",
+  weight: "400 800",
   variable: "--font-site",
   display: "swap",
   // `preload: false` because the hint never arrived in time to be worth

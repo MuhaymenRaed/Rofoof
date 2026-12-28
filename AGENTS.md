@@ -203,10 +203,10 @@ the order lines. Count and add up in SQL (`shop_report()`,
 - One player for the life of the app (`lib/sound-player.ts`): a phone lets a page
   play only after a tap, and only the element that tap started. An iPhone ignores
   `audio.volume`, so the strength an admin sets goes through `lib/loudness.ts`.
-- "Rofoof Sans" (`app/fonts`) is IBM Plex Sans Arabic cut down to Arabic, Kurdish,
-  Persian and Latin, at half the weight. Its licence keeps the name "Plex" for the
-  untouched files, hence the new one. A letter outside that set falls back to the
-  phone's own font; to add one, cut the original again.
+- The font (`app/fonts`) is Baloo Bhaijaan 2, one variable file cut down to Arabic,
+  Persian and Latin; `LICENSE.txt` beside it says how. A letter outside that set
+  falls back to the phone's own font, and so do four Kurdish ones the original
+  never had (ڕ ڵ ۆ ێ). To add a letter, cut the original again.
 
 # Hosting: Cloudflare Workers (OpenNext)
 

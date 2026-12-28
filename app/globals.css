@@ -1081,13 +1081,14 @@
   }
 }
 
-/* The home note's festive edge: a static candy-cane stripe, nothing moving. */
+/* The home note's edge: a static candy-cane stripe, nothing moving. Blue for
+   Christmas, the shop's red the rest of the year. */
 .candy-stripe {
-  background: repeating-linear-gradient(
-    135deg,
-    var(--candy-blue) 0 9px,
-    var(--candy-white) 9px 18px
-  );
+  --stripe: var(--candy-blue);
+  background: repeating-linear-gradient(135deg, var(--stripe) 0 9px, var(--candy-white) 9px 18px);
+}
+.candy-stripe-red {
+  --stripe: var(--brand);
 }
 
 /* ---------------------------------------------------------------------------
