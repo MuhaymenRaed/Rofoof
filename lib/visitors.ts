@@ -68,7 +68,7 @@ export interface ShopReport extends Period {
  * only browsers that had ordered or tried a coupon were, so a number from before
  * it means something else and is never set beside one from after it.
  */
-export const COUNTING_SINCE = "2026-12-27";
+export const COUNTING_SINCE = "2026-12-28";
 
 const DAY = 86_400_000;
 /** Iraq is UTC+3 all year: no summer time to follow. */

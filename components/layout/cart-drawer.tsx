@@ -23,7 +23,7 @@ import { GuestBenefitsCard } from "@/components/checkout/guest-benefits-card";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { ExpandableNote } from "@/components/ui/expandable-note";
 import { SpecialCartRow } from "@/components/special/special-cart-row";
-import { checkoutDesigns } from "@/lib/special";
+import { soldDesigns } from "@/lib/special";
 import { formatPrice } from "@/lib/format";
 import {
   cartDiscountFor,
@@ -101,6 +101,7 @@ export function CartDrawer() {
     manualOrders,
     removeManualOrder,
     specialOrders,
+    getSpecial,
     getProduct,
     pricingFor,
     offers,
@@ -412,7 +413,7 @@ export function CartDrawer() {
           specialId: l.specialId,
           waterproof: l.waterproof,
           note: l.note,
-          ...(l.sheets ? { sheets: l.sheets } : { designs: checkoutDesigns(l) }),
+          ...(l.sheets ? { sheets: l.sheets } : { designs: soldDesigns(l, getSpecial(l.specialId)) }),
           manualTotal: l.manualTotal ?? null,
         })),
       });

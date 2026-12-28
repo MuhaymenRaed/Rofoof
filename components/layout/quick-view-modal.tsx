@@ -497,7 +497,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
         <p className="mt-0.5 text-sm text-ink-3">{sub}</p>
         {product.musicUrl && (
           <div className="mt-3">
-            <ProductSound url={product.musicUrl} title={product.musicTitle} />
+            <ProductSound url={product.musicUrl} title={product.musicTitle} volume={product.musicVolume} />
           </div>
         )}
         {/* The "tap to expand" hint moved onto the photo itself — see the

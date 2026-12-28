@@ -1,16 +1,19 @@
 "use client";
 
+import Image from "next/image";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import { HomeNoteCard, noteFor } from "@/components/home/home-note-card";
-import { Check } from "@/components/icons";
+import { Check, Snowflake } from "@/components/icons";
 import { updateHomeNoteAction } from "@/lib/actions/settings";
 import {
   HOME_NOTE_MAX,
   HOME_NOTE_MAX_LINES,
   layoutNote,
   noteLength,
+  NOTE_STYLES,
+  noteStyle,
+  type NoteStyle,
 } from "@/lib/seasons";
 import type { DictKey } from "@/lib/i18n";
 
@@ -19,6 +22,11 @@ const TIER_KEY: Record<0 | 1 | 2 | 3, DictKey> = {
   1: "note.tier1",
   2: "note.tier2",
   3: "note.tier3",
+};
+
+const STYLE_KEY: Record<NoteStyle, DictKey> = {
+  rofoof: "note.style.rofoof",
+  christmas: "note.style.christmas",
 };
 
 /** Keep at most HOME_NOTE_MAX_LINES lines: the extra Enter is simply refused. */
@@ -87,26 +95,27 @@ function NoteField({
  */
 export function HomeNoteEditor({ onDone }: { onDone?: () => void }) {
   const { t, lang, siteSettings, patchSiteSettings } = useStore();
-  const router = useRouter();
   const note = siteSettings.homeNote;
 
   const [ar, setAr] = useState(note.ar);
   const [en, setEn] = useState(note.en);
   // Opening the editor on an empty note is asking to add one: start it on.
   const [active, setActive] = useState(note.active || (!note.ar && !note.en));
+  const [style, setStyle] = useState(note.style);
   const [previewLang, setPreviewLang] = useState(lang);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  const preview = noteFor({ ar, en, active }, previewLang);
+  const preview = noteFor({ ar, en }, previewLang);
+  const look = noteStyle({ style }, siteSettings.season);
   const { tier } = layoutNote(preview.text);
-  const dirty = ar !== note.ar || en !== note.en || active !== note.active;
+  const dirty = ar !== note.ar || en !== note.en || active !== note.active || style !== note.style;
 
   function save() {
     setError(null);
     startTransition(async () => {
-      const res = await updateHomeNoteAction({ ar, en, active });
+      const res = await updateHomeNoteAction({ ar, en, active, style });
       if (!res.ok) {
         setError(
           res.error === "migration_missing"
@@ -124,7 +133,6 @@ export function HomeNoteEditor({ onDone }: { onDone?: () => void }) {
       setEn(res.note.en);
       setSaved(true);
       setTimeout(() => setSaved(false), 1600);
-      router.refresh();
       onDone?.();
     });
   }
@@ -138,12 +146,33 @@ export function HomeNoteEditor({ onDone }: { onDone?: () => void }) {
         </span>
       </div>
 
-      {/* Live preview — the shoppers' card, with the season's dress if one is on. */}
+      <div role="radiogroup" aria-label={t("note.style")} className="mb-3 grid grid-cols-2 gap-2">
+        {NOTE_STYLES.map((s) => {
+          const on = s === look;
+          return (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => setStyle(s)}
+              className={`tap flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-2.5 text-xs font-extrabold transition ${
+                on ? "border-brand bg-brand-soft text-brand" : "border-line-2 text-ink-2 hover:border-brand hover:text-brand"
+              }`}
+            >
+              {s === "rofoof" ? <Image src="/logo.png" alt="" width={22} height={22} /> : <Snowflake size={17} />}
+              {t(STYLE_KEY[s])}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Live preview — the shoppers' own card, in the style chosen above. */}
       <div className="rounded-[1.6rem] bg-bg p-2 sm:p-3">
         <HomeNoteCard
           text={preview.text}
           dir={preview.dir}
-          festive={siteSettings.season !== "none"}
+          look={look}
           placeholder={t("note.previewEmpty")}
         />
       </div>

@@ -3,19 +3,32 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useCatalog } from "@/components/providers/store-provider";
 import { KindMark } from "@/components/special/kind-mark";
-import { ChipRow } from "@/components/ui/chip-row";
+import { ChipRow, QuickPicks } from "@/components/ui/chip-row";
 import { ProductCard } from "@/components/ui/product-card";
 import { SectionHero } from "@/components/sections/section-hero";
 import { SectionShelf } from "@/components/sections/section-shelf";
+import { useSectionHeroes } from "@/components/sections/use-section-heroes";
 import { ChevronEnd } from "@/components/icons";
+import {
+  chipsFor,
+  clearRow,
+  openSections,
+  pickedIn,
+  pressChip,
+  pressPart,
+  pressWhole,
+  rowFilter,
+  type Picked,
+} from "@/lib/filters";
+import { useOpenSections } from "@/lib/hooks/use-page-style";
 import { CUSTOM_ORDER_COLOR, lowestPrice, splitCategoryGroups } from "@/lib/products";
-import { SECTION_PIECE, emptySectionStyle, inSection, sectionCovers, type SectionStyle } from "@/lib/sections";
+import { SECTION_PIECE, emptySectionStyle, inSection, layeredStyle, subSection, type SectionStyle } from "@/lib/sections";
 import { TITLE_KEY } from "@/lib/special";
-import { parseListParam, toggleInList, withParams, type ParamValue } from "@/lib/url-params";
+import { parseListParam, showQuery, toggleInList, withParams } from "@/lib/url-params";
 import type { DictKey } from "@/lib/i18n";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
@@ -43,8 +56,9 @@ const BATCH = 24;
  *
  * Narrowed the other way round from the section itself: stickers by theme,
  * football by product type — the same OR-inside, AND-between rule as the store —
- * plus the section's own subfilters. All of it lives in the URL, so a link
- * carries the exact view.
+ * plus the section's own parts. All of it lives in the URL, so a link carries the
+ * exact view. With one part open the page is that part's: its name, its picture,
+ * its shapes and its music, over the section's.
  */
 export function SectionView({
   code,
@@ -54,94 +68,94 @@ export function SectionView({
   /** product ids by units ordered, most first */
   popularity: string[];
 }) {
-  const { t, lang, products, categories, subcategories, sectionStyles, specialProducts } = useCatalog();
+  const { t, lang, categories, subcategories, sectionStyles, specialProducts } = useCatalog();
   const { isAdmin, ready } = useAuth();
-  const router = useRouter();
-  const pathname = usePathname();
   const params = useSearchParams();
   const [shown, setShown] = useState(BATCH);
   const [editing, setEditing] = useState(false);
-  /** what the admin just saved, until the page arrives with it */
-  const [saved, setSaved] = useState<SectionStyle>();
+  /** looks the admin just saved, until the page arrives with them */
+  const [saved, setSaved] = useState<Record<string, SectionStyle>>({});
 
-  const category = categories.find((c) => c.code === code);
-  const isType = category?.group === "type";
-  const name = category ? (lang === "ar" ? category.nameAr : category.nameEn || category.nameAr) : t("nav.store");
-  const accent = isType ? "var(--brand)" : "var(--accent-2)";
-
+  const isType = categories.find((c) => c.code === code)?.group === "type";
   /** Everything, best sellers first; then this section's part of it. */
-  const ranked = useMemo(() => {
-    const rank = new Map(popularity.map((id, i) => [id, i]));
-    const at = (id: string) => rank.get(id) ?? Number.MAX_SAFE_INTEGER;
-    return [...products].sort((a, b) => at(a.id) - at(b.id) || b.order - a.order);
-  }, [products, popularity]);
+  const { ranked, covers, heroOf } = useSectionHeroes(popularity);
   const shelf = useMemo(() => ranked.filter((p) => inSection(p, code)), [ranked, code]);
-  const art = useMemo(() => shelf.flatMap((p) => (p.image ? [p.image] : [])).slice(0, 3), [shelf]);
-  const covers = useMemo(() => sectionCovers(categories, ranked), [categories, ranked]);
 
   /* -------------------------------- filters --------------------------------- */
 
-  const cross = useMemo(() => parseListParam(params.get("category")), [params]);
-  const subs = useMemo(() => parseListParam(params.get("subcategory")), [params]);
+  const parentOf = useMemo(() => new Map(subcategories.map((s) => [s.code, s.categoryCode])), [subcategories]);
+  const isOwn = useCallback((c: string) => c === code, [code]);
+  const isCross = useCallback((c: string) => c !== code, [code]);
+  const picked = useMemo<Picked>(
+    () => ({
+      category: parseListParam(params.get("category")).filter(isCross),
+      subcategory: parseListParam(params.get("subcategory")).filter((s) => parentOf.has(s)),
+    }),
+    [params, isCross, parentOf],
+  );
+  const own = useMemo(() => pickedIn(picked, isOwn, parentOf), [picked, isOwn, parentOf]);
+  const cross = useMemo(() => pickedIn(picked, isCross, parentOf), [picked, isCross, parentOf]);
   const sort = (SORTS.some((s) => s.id === params.get("sort")) ? params.get("sort") : "popular") as Sort;
 
-  const apply = useCallback(
-    (patch: Record<string, ParamValue>) => {
-      const q = withParams(new URLSearchParams(params.toString()), patch);
-      setShown(BATCH);
-      router.push(q ? `${pathname}?${q}` : pathname, { scroll: false });
-    },
-    [params, pathname, router],
-  );
-
-  // Only the filters that would find something here.
-  const crossChips = useMemo(() => {
-    const { types, themes } = splitCategoryGroups(categories);
-    return (isType ? themes : types).flatMap((c) => {
-      const count = shelf.filter((p) => inSection(p, c.code)).length;
-      return count > 0 ? [{ code: c.code, label: lang === "ar" ? c.nameAr : c.nameEn || c.nameAr, count }] : [];
+  const apply = (patch: Partial<Picked> & { sort?: Sort }) => {
+    const q = withParams(new URLSearchParams(params.toString()), {
+      ...patch,
+      ...(patch.sort ? { sort: patch.sort === "popular" ? null : patch.sort } : {}),
     });
-  }, [categories, isType, shelf, lang]);
-  const subChips = useMemo(
-    () =>
-      subcategories.flatMap((s) => {
-        if (s.categoryCode !== code) return [];
-        const count = shelf.filter((p) => p.subcategories.includes(s.code)).length;
-        return count > 0 ? [{ code: s.code, label: lang === "ar" ? s.nameAr : s.nameEn || s.nameAr, count }] : [];
-      }),
-    [subcategories, code, shelf, lang],
-  );
+    setShown(BATCH);
+    showQuery(q);
+  };
+
+  // Only the filters that would find something here, each row counting what the
+  // other leaves.
+  const { crossChips, ownChips, found } = useMemo(() => {
+    const { types, themes } = splitCategoryGroups(categories);
+    const [inOwn, inCross] = [rowFilter(own, parentOf), rowFilter(cross, parentOf)];
+    const mine = categories.filter((c) => c.code === code);
+    return {
+      crossChips: chipsFor(isType ? themes : types, subcategories, shelf.filter(inOwn), cross, lang),
+      ownChips: chipsFor(mine, subcategories, shelf.filter(inCross), own, lang).flatMap((c) => c.parts ?? []),
+      found: shelf.filter((p) => inOwn(p) && inCross(p)),
+    };
+  }, [categories, subcategories, isType, code, shelf, own, cross, parentOf, lang]);
 
   const list = useMemo(() => {
-    const found = shelf.filter(
-      (p) =>
-        (cross.length === 0 || cross.some((c) => inSection(p, c))) &&
-        (subs.length === 0 || subs.some((s) => p.subcategories.includes(s))),
-    );
     if (sort === "newest") return [...found].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     if (sort === "priceAsc") return [...found].sort((a, b) => lowestPrice(a) - lowestPrice(b));
     if (sort === "priceDesc") return [...found].sort((a, b) => lowestPrice(b) - lowestPrice(a));
     return found;
-  }, [shelf, cross, subs, sort]);
+  }, [found, sort]);
+
+  /* -------------------------------- the look -------------------------------- */
+
+  // The section itself is always open; a subject picked in it, or one of its own
+  // parts, goes on top.
+  const layers = useMemo(() => {
+    const itself = { category: [code], subcategory: own.subcategory };
+    const [themes, types] = isType ? [cross, itself] : [itself, cross];
+    return openSections(themes, types, parentOf).filter((c) => c !== code);
+  }, [code, isType, own, cross, parentOf]);
+  useOpenSections(layers);
+  /** the one part of this section that is open: the banner is then its own */
+  const part = own.subcategory.length === 1 ? subSection(own.subcategory[0]) : null;
+  const shownSection = part ?? code;
+  const hero = useMemo(() => heroOf(shownSection)!, [heroOf, shownSection]);
+  const styles = { ...sectionStyles, ...saved };
+  const styleOf = (c: string) => styles[c] ?? emptySectionStyle(c);
 
   // "Order your own stickers" belongs beside the stickers, when it's on offer.
   const kind = SECTION_PIECE[code];
   const custom = kind && specialProducts.some((p) => p.kind === kind) ? kind : null;
 
-  const hero = {
-    title: name,
-    meta: t("section.count").replace("{n}", String(shelf.length)),
-    icon: category?.icon,
-    art,
-    accent,
-  };
-
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6" style={{ "--c": accent } as CSSVars}>
+    <div
+      className="mx-auto max-w-6xl px-4 py-6 sm:px-6"
+      style={{ "--c": hero.accent, "--c-ink": isType ? "#fff" : "var(--accent-2-ink)" } as CSSVars}
+    >
       <SectionHero
         {...hero}
-        code={code}
-        sectionStyle={saved}
+        code={shownSection}
+        sectionStyle={layeredStyle(styles, code, part ? [part] : [])}
         onEdit={ready && isAdmin ? () => setEditing(true) : undefined}
       />
 
@@ -170,25 +184,37 @@ export function SectionView({
       ) : (
         <>
           <div className="mt-6 space-y-2">
-            {crossChips.length > 1 && (
-              <ChipRow
-                allLabel={t("cat.all")}
-                chips={crossChips}
-                active={cross}
-                onToggle={(c) => apply({ category: toggleInList(cross, c) })}
-                onClear={() => apply({ category: null })}
-              />
-            )}
-            {subChips.length > 1 && (
-              <ChipRow
-                label={t("store.subcategory")}
-                allLabel={t("cat.all")}
-                chips={subChips}
-                active={subs}
-                onToggle={(c) => apply({ subcategory: toggleInList(subs, c) })}
-                onClear={() => apply({ subcategory: null })}
-              />
-            )}
+            <QuickPicks picked={picked} onPick={apply}>
+              {(shown, pick) => {
+                const [on, part] = [pickedIn(shown, isCross, parentOf), pickedIn(shown, isOwn, parentOf)];
+                return (
+                  <>
+                    {(crossChips.length > 1 || crossChips.some((c) => c.parts?.length) || cross.category.length > 0) && (
+                      <ChipRow
+                        allLabel={t("cat.all")}
+                        partsLabel={t("store.subcategory")}
+                        chips={crossChips}
+                        active={[...on.category, ...on.subcategory]}
+                        onToggle={(c) => pick(pressChip(shown, c, parentOf))}
+                        onClear={() => pick(clearRow(shown, isCross, parentOf))}
+                        onPart={(s) => pick(pressPart(shown, s, parentOf))}
+                        onWhole={(c) => pick(pressWhole(shown, c, parentOf))}
+                      />
+                    )}
+                    {ownChips.length > 0 && (
+                      <ChipRow
+                        label={t("store.subcategory")}
+                        allLabel={t("cat.all")}
+                        chips={ownChips}
+                        active={part.subcategory}
+                        onToggle={(s) => pick({ ...shown, subcategory: toggleInList(shown.subcategory, s) })}
+                        onClear={() => pick(clearRow(shown, isOwn, parentOf))}
+                      />
+                    )}
+                  </>
+                );
+              }}
+            </QuickPicks>
           </div>
 
           <div className="mt-4 flex items-center justify-between gap-3">
@@ -199,7 +225,7 @@ export function SectionView({
               <span className="sr-only">{t("store.sort")}</span>
               <select
                 value={sort}
-                onChange={(e) => apply({ sort: e.target.value === "popular" ? null : e.target.value })}
+                onChange={(e) => apply({ sort: e.target.value as Sort })}
                 className="tap h-10 cursor-pointer appearance-none rounded-full border border-line bg-surface ps-4 pe-9 text-[13px] font-semibold text-ink-2 outline-none transition hover:border-[var(--c)] focus:border-[var(--c)]"
               >
                 {SORTS.map((s) => (
@@ -217,7 +243,7 @@ export function SectionView({
               <p className="font-bold text-ink">{t("store.empty")}</p>
               <button
                 type="button"
-                onClick={() => apply({ category: null, subcategory: null })}
+                onClick={() => apply({ category: [], subcategory: [] })}
                 className="tap cta mt-4 rounded-xl bg-brand px-5 py-2.5 text-sm font-bold text-white transition"
               >
                 {t("store.clear")}
@@ -228,7 +254,7 @@ export function SectionView({
               <div
                 // Remounts when the filters or the order change, so the new set
                 // arrives; "show more" only adds to it.
-                key={`${cross.join()}:${subs.join()}:${sort}`}
+                key={`${picked.category.join()}:${picked.subcategory.join()}:${sort}`}
                 className="stagger mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
               >
                 {list.slice(0, shown).map((p, i) => (
@@ -255,14 +281,14 @@ export function SectionView({
 
       {editing && (
         <SectionEditorModal
-          name={name}
-          saved={saved ?? sectionStyles[code] ?? emptySectionStyle(code)}
+          name={hero.title}
+          saved={styleOf(shownSection)}
+          under={part ? styleOf(code) : undefined}
           hero={hero}
           onClose={() => setEditing(false)}
           onSaved={(style) => {
             setEditing(false);
-            setSaved(style);
-            router.refresh();
+            setSaved((prev) => ({ ...prev, [style.code]: style }));
           }}
         />
       )}

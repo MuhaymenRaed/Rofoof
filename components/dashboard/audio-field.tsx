@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
 import { PickFile, RemoveButton } from "@/components/dashboard/pick-file";
 import { Sound } from "@/components/icons";
+import { learnVolume, levelOf, type Level } from "@/lib/loudness";
+import { DEFAULT_VOLUME, MIN_VOLUME } from "@/lib/sections";
 import { uploadAudio } from "@/lib/upload-audio";
 
 /** Past this, a track is worth a word about the connections it will play over. */
@@ -12,12 +14,43 @@ const BIG_AUDIO_MB = 3;
 export interface Track {
   url: string;
   title: string;
+  /** how loud, MIN_VOLUME to 100 */
+  volume: number;
+}
+export const NO_TRACK: Track = { url: "", title: "", volume: DEFAULT_VOLUME };
+
+/**
+ * The track as customers will hear it: the player plays at the strength being
+ * set, and follows the slider while it plays.
+ */
+function Preview({ url, volume }: { url: string; volume: number }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const level = useRef<Level | null>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    level.current ??= levelOf(ref.current);
+    level.current.set(volume / 100);
+  }, [volume]);
+  // Before anything has loaded, so an iPhone's preview is as loud as it says too.
+  useEffect(() => void learnVolume().then(() => level.current?.prepare()), []);
+
+  return (
+    // Nothing is downloaded until the admin presses play.
+    <audio
+      ref={ref}
+      src={url}
+      controls
+      preload="none"
+      onPlay={() => level.current?.wake()}
+      className="h-11 w-full"
+    />
+  );
 }
 
 /**
- * One mp3: choose it, watch it upload, hear it, name it, replace it, remove it.
- * For the home page's two tracks, a section's music and a product's. The caller
- * keeps the track; this only makes one.
+ * One mp3: choose it, watch it upload, hear it, set how loud it plays, name it,
+ * replace it, remove it. For the home page's two tracks, a section's music and a
+ * product's. The caller keeps the track; this only makes one.
  */
 export function AudioField({
   track,
@@ -25,6 +58,7 @@ export function AudioField({
   onTrack,
   onTitle,
   onTitleDone,
+  onVolume,
   onBusy,
 }: {
   track: Track;
@@ -34,6 +68,8 @@ export function AudioField({
   onTitle: (title: string) => void;
   /** the name field was left: for callers that save as they go */
   onTitleDone?: () => void;
+  /** every step of the slider */
+  onVolume: (volume: number) => void;
   onBusy?: (busy: boolean) => void;
 }) {
   const { t } = useCatalog();
@@ -64,8 +100,21 @@ export function AudioField({
     <div className="space-y-3">
       {track.url && (
         <>
-          {/* Nothing is downloaded until the admin presses play. */}
-          <audio key={track.url} src={track.url} controls preload="none" className="h-11 w-full" />
+          <Preview key={track.url} url={track.url} volume={track.volume} />
+          <label className="flex items-center gap-3 rounded-xl border border-line-2 bg-surface-2/40 px-3.5 py-2.5">
+            <span className="shrink-0 text-xs font-bold text-ink-2">{t("dash.sections.volume")}</span>
+            <input
+              type="range"
+              min={MIN_VOLUME}
+              max={100}
+              step={5}
+              value={track.volume}
+              disabled={disabled}
+              onChange={(e) => onVolume(Number(e.target.value))}
+              className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-surface-3 accent-brand"
+            />
+            <output className="w-10 shrink-0 text-end text-xs font-extrabold tabular-nums text-ink">{track.volume}%</output>
+          </label>
           <input
             value={track.title}
             onChange={(e) => onTitle(e.target.value)}

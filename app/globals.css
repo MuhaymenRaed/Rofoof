@@ -103,7 +103,7 @@
   --color-line: var(--line);
   --color-line-2: var(--line-2);
 
-  --font-sans: var(--font-cairo), system-ui, sans-serif;
+  --font-sans: var(--font-site), system-ui, sans-serif;
 
   --radius-card: 14px;
 
@@ -376,7 +376,7 @@
   body {
     background: var(--bg);
     color: var(--ink);
-    font-family: var(--font-cairo), system-ui, sans-serif;
+    font-family: var(--font-site), system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     transition: background-color 0.3s ease, color 0.3s ease;
   }
@@ -552,6 +552,8 @@
   }
   .hero-frames > *:nth-child(2) { --i: 1.5; }
   .hero-frames > *:nth-child(3) { --i: 3; }
+  .hero-frames > *:nth-child(4) { --i: 4.5; }
+  .hero-frames > *:nth-child(5) { --i: 6; }
   @keyframes set-down {
     from {
       opacity: 0;
@@ -639,6 +641,17 @@
   }
   @keyframes panel-drop {
     from { opacity: 0; transform: translateY(-0.5rem) scale(0.98); }
+  }
+  /* The question about notifications: up from the thumb's end of a phone, and a
+     window like the others from `sm` up. */
+  .push-sheet {
+    animation: push-sheet 420ms var(--ease-out) backwards;
+  }
+  @keyframes push-sheet {
+    from { transform: translateY(100%); }
+  }
+  @media (min-width: 640px) {
+    .push-sheet { animation: var(--animate-pop); }
   }
   /* One ring when there is something new; it does not keep on. */
   .bell-ring {

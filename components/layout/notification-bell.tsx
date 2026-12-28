@@ -2,25 +2,31 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import { BellRow } from "@/components/layout/bell-row";
+import { PushRow } from "@/components/layout/push-row";
 import { Bell, X } from "@/components/icons";
 import { bellItems, caughtUp, firstLook, readSeen, writeSeen, type BellFeed, type BellSeen } from "@/lib/bell";
+import { chime, readyChime } from "@/lib/chime";
 import { deviceOrders } from "@/lib/device-orders";
+import { clearShown } from "@/lib/push-client";
 import { whenIdle } from "@/lib/when-idle";
 
 /** How old the news may be before it is asked for again. */
 const STALE_WHEN_OPENED = 30_000;
 const STALE_ON_RETURN = 5 * 60_000;
+/** localStorage: the news that has already made a sound here. */
+const RUNG_KEY = "rofoof.bell.rung";
 
 /**
  * The bell in the header, and the small panel under it: where an order has got
  * to, what the shop has to say, and the products added since the last look.
  *
  * It asks once the page is idle, again when someone comes back to the tab after
- * a while, and when the panel is opened — never on a timer, which on mobile data
- * would be paying to hear "nothing new".
+ * a while, when a notification reaches the phone, and when the panel is opened —
+ * never on a timer, which on mobile data would be paying to hear "nothing new".
  */
 export function NotificationBell() {
   const { t, products } = useCatalog();
@@ -28,6 +34,7 @@ export function NotificationBell() {
   const userId = user?.id ?? null;
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const router = useRouter();
 
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState<{ userId: string | null; feed: BellFeed } | null>(null);
@@ -66,6 +73,27 @@ export function NotificationBell() {
     return whenIdle(() => void load(), 4000);
   }, [ready, load]);
 
+  // From public/sw.js: a notification arrived while the shop is on screen, or
+  // one was tapped. It waits for the answer on the port that comes with it.
+  useEffect(() => {
+    const worker = navigator.serviceWorker;
+    if (!worker) return;
+    const onMessage = (e: MessageEvent<{ type?: string; path?: string }>) => {
+      const { type, path } = e.data ?? {};
+      if (type === "rofoof:push") {
+        e.ports[0]?.postMessage({ rang: chime() });
+        void load();
+      } else if (type === "rofoof:go" && path) {
+        e.ports[0]?.postMessage({ ok: true });
+        router.push(path);
+      }
+    };
+    worker.addEventListener("message", onMessage);
+    return () => worker.removeEventListener("message", onMessage);
+  }, [load, router]);
+
+  useEffect(() => readyChime(), []);
+
   // Back on this tab after a while, or back on the network.
   useEffect(() => {
     const again = () => {
@@ -86,11 +114,26 @@ export function NotificationBell() {
   }, [feed, products, seen, isAdmin]);
   const unread = items.filter((i) => i.unread).length;
 
+  // Each piece of news rings once: not again on the next page, or the next visit.
+  useEffect(() => {
+    if (open) return;
+    const fresh = items.filter((i) => i.unread).map((i) => `${i.key}@${i.at}`);
+    if (fresh.length === 0) return;
+    try {
+      const rung = new Set<string>(JSON.parse(localStorage.getItem(RUNG_KEY) ?? "[]"));
+      if (fresh.every((k) => rung.has(k)) || !chime()) return;
+      localStorage.setItem(RUNG_KEY, JSON.stringify(fresh));
+    } catch {
+      /* storage blocked: the badge still says it */
+    }
+  }, [items, open]);
+
   /** Closing is what marks things read, so what is new stays marked while it is
    *  being looked at. */
   const close = useCallback(() => {
     setOpen(false);
     if (!feed || !seen) return;
+    void clearShown();
     const marks = caughtUp(feed, products, seen);
     writeSeen(marks);
     setSeen(marks);
@@ -215,6 +258,7 @@ export function NotificationBell() {
             )}
           </div>
 
+          <PushRow onLeave={close} />
           {ready && !user && (
             <Link
               href="/login?next=/orders"

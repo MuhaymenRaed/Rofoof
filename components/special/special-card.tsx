@@ -1,42 +1,53 @@
 "use client";
 
+import { useState } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
-import { RetryImage } from "@/components/ui/retry-image";
-import { KindMark } from "@/components/special/kind-mark";
-import { SheetPreview } from "@/components/special/pieces";
+import { DeleteQuestion } from "@/components/dashboard/delete-question";
 import { Pencil } from "@/components/dashboard/dash-icons";
-import { Photo, Plus } from "@/components/icons";
+import { RetryImage } from "@/components/ui/retry-image";
+import { SheetPreview, SpecialPiece } from "@/components/special/pieces";
+import { Plus, Trash } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
 import { KIND_KEY, priceRange, type SpecialProduct } from "@/lib/special";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
 
+const ADMIN_BUTTON =
+  "tap grid h-9 w-9 place-items-center rounded-full bg-surface/95 text-ink-2 shadow-sm transition";
+
 /**
- * One special product in the grid. Same size and rhythm as a ProductCard so the
- * two shelves feel like one shop, in the custom-order colour so a customer knows
- * this one is made from their own pictures. Opens the product's order window.
+ * One special product in the grid: its picture, its name and what it starts at.
+ * In the custom-order colour, so a customer knows this one is made from their own
+ * pictures. Opens the product's order window. Without a picture of its own it
+ * shows the thing itself, drawn as the order window draws it.
  */
 export function SpecialCard({
   product,
   onOpen,
   onEdit,
+  onDelete,
+  wide = false,
   priority = false,
 }: {
   product: SpecialProduct;
   onOpen: (p: SpecialProduct) => void;
   /** admins only: the pencil */
   onEdit?: (p: SpecialProduct) => void;
+  /** admins only: the bin, once its question is answered */
+  onDelete?: (p: SpecialProduct) => void;
+  /** alone on its row of a phone's two columns: takes both */
+  wide?: boolean;
   priority?: boolean;
 }) {
   const { t, lang } = useCatalog();
+  const [asking, setAsking] = useState(false);
   const name = lang === "ar" ? product.nameAr : product.nameEn || product.nameAr;
   const about = lang === "ar" ? product.descriptionAr : product.descriptionEn || product.descriptionAr;
   const cover = product.samples[0];
-  const unit =
-    product.kind === "sticker" && !product.legacy
-      ? t("special.perSheet")
-      : t(product.kind === "poster" ? "special.perImage" : "special.perPiece");
+  const unit = t(
+    product.kind === "sticker" ? "special.perSheet" : product.kind === "poster" ? "special.perImage" : "special.perPiece",
+  );
   const { from, ranged } = priceRange(product);
 
   return (
@@ -44,7 +55,9 @@ export function SpecialCard({
       // The tour stops at the first one (lib/tour/steps.ts).
       data-tour="special-card"
       style={{ "--c": CUSTOM_ORDER_COLOR } as CSSVars}
-      className="group lift relative flex flex-col overflow-hidden rounded-[var(--radius-card)] border-2 border-[color-mix(in_srgb,var(--c)_35%,transparent)] bg-surface hover:border-[var(--c)] hover:shadow-[0_10px_30px_-12px_color-mix(in_srgb,var(--c)_55%,transparent)]"
+      className={`group lift relative flex flex-col overflow-hidden rounded-[var(--radius-card)] border-2 border-[color-mix(in_srgb,var(--c)_35%,transparent)] bg-surface hover:border-[var(--c)] hover:shadow-[0_10px_30px_-12px_color-mix(in_srgb,var(--c)_55%,transparent)] ${
+        wide ? "max-sm:col-span-2" : ""
+      }`}
     >
       <button
         type="button"
@@ -52,34 +65,34 @@ export function SpecialCard({
         aria-label={name}
         className="tap tap-soft flex flex-1 flex-col text-start"
       >
-        <span className="relative block aspect-square w-full overflow-hidden bg-[color-mix(in_srgb,var(--c)_8%,var(--surface))]">
+        <span
+          className={`relative block aspect-square w-full overflow-hidden bg-[color-mix(in_srgb,var(--c)_8%,var(--surface))] ${
+            wide ? "max-sm:aspect-[2/1]" : ""
+          }`}
+        >
           {cover ? (
             <RetryImage
               src={cover}
               alt={name}
               fill
               priority={priority}
-              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 240px"
+              sizes={`(max-width: 640px) ${wide ? 100 : 50}vw, (max-width: 1024px) 33vw, 240px`}
               className="object-cover transition-transform duration-500 group-hover:scale-105"
             />
-          ) : product.kind === "sticker" ? (
-            <span className="absolute inset-x-[24%] top-[12%] rotate-3">
-              <SheetPreview size="large" designs={[]} demo />
-            </span>
           ) : (
-            <span className="absolute inset-0 grid scale-[1.8] place-items-center">
-              <KindMark kind={product.kind} size={18} />
+            <span className="absolute inset-0 grid place-items-center pt-[8%] transition-transform duration-500 group-hover:scale-105">
+              <span className={product.kind === "sticker" ? "w-[50%]" : "w-[56%]"} style={wide ? { maxWidth: "9rem" } : undefined}>
+                {product.kind === "sticker" ? (
+                  <SheetPreview size="large" designs={[]} demo />
+                ) : (
+                  <SpecialPiece kind={product.kind} src="/logo.png" sizes="160px" />
+                )}
+              </span>
             </span>
           )}
           <span className="absolute start-2.5 top-2.5 rounded-full bg-[var(--c)] px-2.5 py-1 text-[10px] font-black text-white shadow-sm">
             {t(KIND_KEY[product.kind])}
           </span>
-          {product.samples.length > 1 && (
-            <span className="absolute bottom-2.5 end-2.5 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-bold text-white">
-              <Photo size={11} />
-              {product.samples.length}
-            </span>
-          )}
         </span>
 
         <span className="flex flex-1 flex-col p-3">
@@ -87,9 +100,9 @@ export function SpecialCard({
           {about && <span className="mt-0.5 line-clamp-1 text-[11px] text-ink-3">{about}</span>}
           <span className="mt-auto flex items-end justify-between gap-2 pt-3">
             <span className="min-w-0">
-              <span className="block truncate text-sm font-extrabold tabular-nums text-[var(--c)]">
-                {ranged && <span className="me-1 text-[10px] font-semibold text-ink-3">{t("product.from")}</span>}
-                {formatPrice(from, lang)}
+              <span className="flex flex-wrap items-baseline gap-x-1.5 whitespace-nowrap leading-tight">
+                {ranged && <span className="text-[10px] font-semibold text-ink-3">{t("product.from")}</span>}
+                <span className="text-sm font-extrabold tabular-nums text-[var(--c)]">{formatPrice(from, lang)}</span>
               </span>
               <span className="block text-[10px] font-semibold text-ink-3">{unit}</span>
             </span>
@@ -100,15 +113,32 @@ export function SpecialCard({
         </span>
       </button>
 
-      {onEdit && (
-        <button
-          type="button"
-          onClick={() => onEdit(product)}
-          aria-label={t("dash.special.edit")}
-          className="tap absolute end-2.5 top-2.5 grid h-8 w-8 place-items-center rounded-full bg-surface/95 text-ink-2 shadow-sm transition hover:text-[var(--c)]"
-        >
-          <Pencil size={14} />
-        </button>
+      {(onEdit || onDelete) && (
+        <span className="absolute end-2 top-2 flex flex-col gap-1.5">
+          {onEdit && (
+            <button type="button" onClick={() => onEdit(product)} aria-label={`${t("dash.special.edit")}: ${name}`} className={`${ADMIN_BUTTON} hover:text-[var(--c)]`}>
+              <Pencil size={15} />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={() => setAsking(true)}
+              aria-label={`${t("dash.special.delete")}: ${name}`}
+              className={`${ADMIN_BUTTON} hover:text-red-500`}
+            >
+              <Trash size={15} />
+            </button>
+          )}
+        </span>
+      )}
+      {asking && onDelete && (
+        <DeleteQuestion
+          question={t("dash.special.deleteAsk").replace("{name}", name)}
+          onYes={() => onDelete(product)}
+          onNo={() => setAsking(false)}
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-surface/95 p-3 text-center"
+        />
       )}
     </article>
   );

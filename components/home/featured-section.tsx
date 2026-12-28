@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ProductCard } from "@/components/ui/product-card";
@@ -35,7 +34,6 @@ export function FeaturedSection({
 }) {
   const { lang, t } = useStore();
   const { isAdmin, ready } = useAuth();
-  const router = useRouter();
 
   const [ar, setAr] = useState(group.nameAr);
   const [en, setEn] = useState(group.nameEn);
@@ -71,7 +69,6 @@ export function FeaturedSection({
         return;
       }
       setEditing(false);
-      router.refresh();
     });
   }
 

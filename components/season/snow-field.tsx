@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { SeasonSprites, spriteId } from "@/components/season/season-sprites";
@@ -17,7 +17,8 @@ import {
   type Particle,
 } from "@/components/season/particles";
 import { seasonDef, type ParticleKind } from "@/lib/seasons";
-import { sectionForPath, type SectionStyle } from "@/lib/sections";
+import { usePageStyle } from "@/lib/hooks/use-page-style";
+import type { SectionStyle } from "@/lib/sections";
 import { whenIdle } from "@/lib/when-idle";
 
 /**
@@ -37,20 +38,24 @@ export function lookFor(
 ): Look | null {
   if (style && !style.particlesActive) return null;
   if (style && style.particleImages.length > 0) {
-    return { key: `images:${style.code}:${style.particleImages.join("|")}`, images: style.particleImages };
+    return { key: `images:${style.particleImages.join("|")}`, images: style.particleImages };
   }
   const def = seasonDef(season);
   return def ? { key: `season:${def.id}`, kinds: def.ambient, introKinds: def.intro } : null;
 }
 
-/** The look of the page being viewed. */
+/**
+ * What falls on the page being viewed, its open sub-section included. The same
+ * object for as long as the same shapes fall: moving to a page (or a sub) that
+ * shares them leaves the fall alone instead of starting it over.
+ */
 function usePageLook(): Look | null {
-  const { siteSettings, sectionStyles } = useCatalog();
-  const pathname = usePathname();
-  return useMemo(() => {
-    const code = sectionForPath(pathname);
-    return lookFor(code ? sectionStyles[code] : undefined, siteSettings.season);
-  }, [pathname, sectionStyles, siteSettings.season]);
+  const { siteSettings } = useCatalog();
+  const next = lookFor(usePageStyle(), siteSettings.season);
+  const [look, setLook] = useState(next);
+  if (look?.key === next?.key) return look;
+  setLook(next);
+  return next;
 }
 
 const shapesOf = (look: Look, intro: boolean) =>
@@ -266,11 +271,11 @@ export function SeasonLayer() {
  * The welcome flurry: shapes tumbling over a page for a few seconds, once per
  * visit.
  *
- * "Per visit" is per browser session (sessionStorage), per page: every time
- * someone opens the shop they get the home page's flurry once, and each section
- * with shapes of its own greets them once too. Coming back within the same
- * visit doesn't replay it. A section without its own shapes has no flurry —
- * the season already greeted them at the door.
+ * "Per visit" is per browser session (sessionStorage), per set of shapes: every
+ * time someone opens the shop they get the home page's flurry once, and each
+ * section or sub-section with shapes of its own greets them once too. Coming
+ * back within the same visit doesn't replay it. A section without its own shapes
+ * has no flurry — the season already greeted them at the door.
  *
  * It waits for the tab to be visible and the page to be idle, so a shopper who
  * opened the shop in a background tab sees it when they arrive, and nobody's
@@ -283,7 +288,6 @@ export function SeasonIntro({ replay = 0, look: override }: { replay?: number; l
   const pageLook = usePageLook();
   const pathname = usePathname();
   const look = override === undefined ? pageLook : override;
-  const code = sectionForPath(pathname);
   const [run, setRun] = useState<{ id: number; key: string; particles: Particle[] } | null>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
   // Held from the moment the flurry knows it will play until its last flake
@@ -300,7 +304,7 @@ export function SeasonIntro({ replay = 0, look: override }: { replay?: number; l
     // greet them on that section's page.
     const playsHere = "images" in look || pathname === "/" || override !== undefined;
     if (!playsHere) return;
-    const seenKey = `rofoof.flurry.${code ?? "home"}`;
+    const seenKey = `rofoof.flurry.${look.key}`;
     if (!replay) {
       try {
         if (sessionStorage.getItem(seenKey)) return;
@@ -348,7 +352,7 @@ export function SeasonIntro({ replay = 0, look: override }: { replay?: number; l
       // ends must not leave the drift waiting for it forever.
       release();
     };
-  }, [look, replay, override, pathname, code, release]);
+  }, [look, replay, override, pathname, release]);
 
   // Set the flurry going once it is in the DOM, and take it away when the last
   // shape has landed.

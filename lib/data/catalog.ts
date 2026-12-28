@@ -16,11 +16,9 @@ import { sharedCopy } from "./shared-copy";
 import { isMissingTable, readSpecialProducts } from "./special";
 import { TAGS } from "./tags";
 import { defaultCategoryGroup } from "@/lib/products";
-import { SEASON_FALLBACK, toSeasonId } from "@/lib/seasons";
+import { NOTE_STYLES, SEASON_FALLBACK, toSeasonId } from "@/lib/seasons";
 import type {
   CategoryInfo,
-  ClassicCustomType,
-  CustomPricing,
   FandomInfo,
   FeaturedGroup,
   Offer,
@@ -171,18 +169,6 @@ async function readOffers(): Promise<Offer[]> {
   return (data as unknown as OfferRowLike[]).map(mapOffer);
 }
 
-/** Custom-request unit prices — display only; the RPC re-reads them itself. */
-async function readCustomPricing(): Promise<CustomPricing[]> {
-  const supabase = createAnonClient();
-  const { data, error } = await supabase.from("custom_pricing").select("*");
-  if (error) throw error;
-  return (data ?? []).map((r) => ({
-    kind: r.kind as ClassicCustomType,
-    unitPrice: r.unit_price,
-    waterproofExtra: r.waterproof_extra,
-  }));
-}
-
 /**
  * The GLOBAL by-count price ladder. Shared by every product flagged
  * `volume_priced`, so items from different packages/categories accumulate into
@@ -212,7 +198,7 @@ const SETTINGS_FALLBACK: SettingsRowInfo = {
   statProducts: "75+",
   statRating: "4.9",
   season: SEASON_FALLBACK,
-  homeNote: { ar: "", en: "", active: false },
+  homeNote: { ar: "", en: "", active: false, style: "" },
 };
 
 const SETTINGS_COLUMNS = "delivery_fee_default, delivery_fee_karbala, stat_followers, stat_products, stat_rating";
@@ -227,9 +213,12 @@ const SETTINGS_COLUMNS = "delivery_fee_default, delivery_fee_karbala, stat_follo
  */
 const WATERPROOF_COLUMNS = `${SETTINGS_COLUMNS}, delivery_notice_active, waterproof_products_active, waterproof_custom_active`;
 
+/** docs/seasonal-storefront.sql — the season switch and the home-page note. */
+const SEASONAL_COLUMNS = `${WATERPROOF_COLUMNS}, seasonal_theme, home_note_ar, home_note_en, home_note_active`;
+
 const SETTINGS_COLUMN_SETS = [
-  // docs/seasonal-storefront.sql — the season switch and the home-page note.
-  `${WATERPROOF_COLUMNS}, seasonal_theme, home_note_ar, home_note_en, home_note_active`,
+  `${SEASONAL_COLUMNS}, home_note_style`,
+  SEASONAL_COLUMNS,
   WATERPROOF_COLUMNS,
   `${SETTINGS_COLUMNS}, delivery_notice_active`,
   SETTINGS_COLUMNS,
@@ -286,6 +275,7 @@ async function readSettings(): Promise<SettingsRowInfo> {
     home_note_ar: string | null;
     home_note_en: string | null;
     home_note_active: boolean | null;
+    home_note_style: string | null;
   }>;
   return {
     deliveryFeeDefault: row.delivery_fee_default ?? SETTINGS_FALLBACK.deliveryFeeDefault,
@@ -310,6 +300,7 @@ async function readSettings(): Promise<SettingsRowInfo> {
       ar: row.home_note_ar ?? "",
       en: row.home_note_en ?? "",
       active: row.home_note_active ?? false,
+      style: NOTE_STYLES.find((s) => s === row.home_note_style) ?? "",
     },
   };
 }
@@ -391,7 +382,6 @@ const READERS = {
   subcategories: readSubcategories,
   fandoms: readFandoms,
   offers: readOffers,
-  customPricing: readCustomPricing,
   volumeTiers: readVolumeTiers,
   settings: readSettings,
   deliveryFees: readDeliveryFees,
@@ -410,7 +400,6 @@ const NOTHING: Storefront = {
   subcategories: [],
   fandoms: [],
   offers: [],
-  customPricing: [],
   volumeTiers: [],
   settings: SETTINGS_FALLBACK,
   deliveryFees: {},
@@ -471,7 +460,6 @@ export const getCategories = async () => (await getStorefront()).categories;
 export const getSubcategories = async () => (await getStorefront()).subcategories;
 export const getFandoms = async () => (await getStorefront()).fandoms;
 export const getOffers = async () => (await getStorefront()).offers;
-export const getCustomPricing = async () => (await getStorefront()).customPricing;
 export const getVolumeTiers = async () => (await getStorefront()).volumeTiers;
 export const getFeaturedGroups = async () => (await getStorefront()).featuredGroups;
 export const getAnnouncement = async () => (await getStorefront()).announcement;

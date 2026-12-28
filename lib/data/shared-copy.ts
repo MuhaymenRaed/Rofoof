@@ -81,6 +81,19 @@ async function stored(key: string): Promise<Copy | null> {
   }
 }
 
+/** Where the moment of an admin's last change is kept, like any other copy. */
+const CHANGED = "changed";
+const lastChange = cache(async () => (await stored(CHANGED))?.at ?? 0);
+
+/**
+ * An admin just changed something shoppers see. catalog_version() says so by
+ * itself; until its SQL has been run, this is what keeps a product deleted a
+ * moment ago from staying on the page for UNVERSIONED seconds more.
+ */
+export async function markChanged() {
+  if (onWorker()) await keep(CHANGED, { at: Date.now(), version: "", json: "1" });
+}
+
 async function keep(key: string, copy: Copy) {
   held.set(key, copy);
   try {
@@ -108,10 +121,11 @@ export async function sharedCopy<T>(key: string, read: () => Promise<T>, seconds
   if (!onWorker()) return read();
 
   const version = seconds ? "missing" : await catalogVersion();
+  const changed = !seconds && version === "missing" ? await lastChange() : 0;
   const good = (c: Copy) => {
     if (version === "down") return true;
     const age = (Date.now() - c.at) / 1000;
-    if (version === "missing") return age < (seconds ?? UNVERSIONED);
+    if (version === "missing") return c.at > changed && age < (seconds ?? UNVERSIONED);
     return c.version === version.is && age < VERSIONED;
   };
 

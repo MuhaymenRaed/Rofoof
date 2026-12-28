@@ -43,6 +43,7 @@ import {
   type OrderItem,
   type OrderStatus,
 } from "@/lib/products";
+import { announceOrdersAction } from "@/lib/actions/notifications";
 import {
   updateOrderStatusAction,
   updateManyOrderStatusesAction,
@@ -217,6 +218,11 @@ export function OrdersBoard({
         // with no explanation is the thing being avoided here.
         if (res.reason === "status_unsupported") setStatusUnsupported(true);
         else if (res.reason === "out_of_stock") setStockError(true);
+      }
+      // The customers' phones, a few at a time, without holding the board up.
+      if (dir === 1) {
+        const moved = updates.map((u) => u.code).filter((c) => !res.failed.includes(c));
+        for (let i = 0; i < moved.length; i += 10) void announceOrdersAction(moved.slice(i, i + 10)).catch(() => {});
       }
     });
   }

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { RetryImage } from "@/components/ui/retry-image";
-import { AudioField, type Track } from "@/components/dashboard/audio-field";
+import { AudioField, NO_TRACK, type Track } from "@/components/dashboard/audio-field";
+import { DEFAULT_VOLUME } from "@/lib/sections";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/providers/store-provider";
 import {
@@ -226,7 +227,7 @@ export function ProductEditorModal({
   const [surcharge, setSurcharge] = useState("0");
   const [allowCustom, setAllowCustom] = useState(false);
   /** the mp3 that plays while the product's window is open */
-  const [music, setMusic] = useState<Track>({ url: "", title: "" });
+  const [music, setMusic] = useState<Track>(NO_TRACK);
   const [musicBusy, setMusicBusy] = useState(false);
   /** home-page showcase rails this product belongs to */
   const [groupIds, setGroupIds] = useState<string[]>([]);
@@ -318,7 +319,11 @@ export function ProductEditorModal({
     setWaterproof(product?.waterproof ?? false);
     setSurcharge(String(product?.waterproofSurcharge ?? 0));
     setAllowCustom(product?.allowCustomImage ?? false);
-    setMusic({ url: product?.musicUrl ?? "", title: product?.musicTitle ?? "" });
+    setMusic({
+      url: product?.musicUrl ?? "",
+      title: product?.musicTitle ?? "",
+      volume: product?.musicVolume ?? DEFAULT_VOLUME,
+    });
     setGroupIds(
       product
         ? storeFeaturedGroups.filter((g) => g.productIds.includes(product.id)).map((g) => g.id)
@@ -630,7 +635,6 @@ export function ProductEditorModal({
     }
     setVolSaved(true);
     setTimeout(() => setVolSaved(false), 1500);
-    router.refresh();
   }
 
   /** Bulk-apply one price to every image/item slot at once. */
@@ -695,7 +699,6 @@ export function ProductEditorModal({
     setSelectedSubs((prev) => prev.filter((c) => c !== code));
     const res = await deleteSubcategoryAction(code);
     if (!res.ok) setError(res.error ?? t("checkout.error"));
-    else router.refresh();
   }
 
   async function addFandom() {
@@ -980,8 +983,10 @@ export function ProductEditorModal({
         ...(printLoaded ? { printImages: finalRows.map((r) => r.printUrl) } : {}),
         // Sent only when it changed, so an ordinary save asks nothing of a
         // database that hasn't got the column yet.
-        ...(music.url !== (product?.musicUrl ?? "") || music.title.trim() !== (product?.musicTitle ?? "")
-          ? { music: { url: music.url, title: music.title.trim() } }
+        ...(music.url !== (product?.musicUrl ?? "") ||
+        music.title.trim() !== (product?.musicTitle ?? "") ||
+        music.volume !== (product?.musicVolume ?? DEFAULT_VOLUME)
+          ? { music: { url: music.url, title: music.title.trim(), volume: music.volume } }
           : {}),
         color,
         categories: selectedCats,
@@ -1014,9 +1019,6 @@ export function ProductEditorModal({
       // the migration finishes the job — see `createdId`.
       if (res.warning) {
         setWarning(t(res.warning === "music_missing" ? "dash.product.musicMigration" : "dash.printMigration"));
-        // Everything else about the product DID save, so the list behind the
-        // modal is brought up to date rather than left showing the old row.
-        router.refresh();
         return;
       }
 
@@ -1067,6 +1069,7 @@ export function ProductEditorModal({
         printImages: finalRows.map((r) => r.printUrl),
         musicUrl: music.url || undefined,
         musicTitle: (music.url && music.title.trim()) || undefined,
+        musicVolume: music.url ? music.volume : undefined,
         color,
         category: selectedCats[0] ?? "",
         categories: selectedCats,
@@ -1094,7 +1097,6 @@ export function ProductEditorModal({
         descEn: descEn.trim(),
       };
       onSaved?.(saved);
-      router.refresh();
       onClose();
     });
   }
@@ -1106,13 +1108,13 @@ export function ProductEditorModal({
       return;
     }
     const id = product.id;
-    // Optimistic: drop it from the list and close now. router.refresh() then
-    // reconciles — a rare failure simply re-lists the product.
+    // Optimistic: drop it from the list and close now. The rare delete that
+    // doesn't go through puts the product back.
     onDeleted?.(id);
     onClose();
     startTransition(async () => {
-      await deleteProductAction(id);
-      router.refresh();
+      const res = await deleteProductAction(id).catch(() => null);
+      if (!res?.ok) router.refresh();
     });
   }
 
@@ -2092,8 +2094,9 @@ export function ProductEditorModal({
             <span className="mt-0.5 mb-3 block text-[11px] leading-snug text-ink-3">{t("dash.product.musicHint")}</span>
             <AudioField
               track={music}
-              onTrack={(url) => setMusic((m) => ({ url, title: url ? m.title : "" }))}
+              onTrack={(url) => setMusic((m) => (url ? { ...m, url } : NO_TRACK))}
               onTitle={(title) => setMusic((m) => ({ ...m, title }))}
+              onVolume={(volume) => setMusic((m) => ({ ...m, volume }))}
               onBusy={setMusicBusy}
             />
           </div>

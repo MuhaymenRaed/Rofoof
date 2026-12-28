@@ -1,40 +1,51 @@
 /**
- * The shop's one music player, behind the page's music
+ * The shop's one music player, behind the music of the pages
  * (components/sections/section-sound.tsx) and a product's own
  * (components/layout/product-sound.tsx).
  *
  * One audio element for the life of the app: iOS only lets an element play
  * unprompted after a tap has started it once, so a new element per page would
  * fall silent again on every page. It lives outside React for the same reason —
- * pages come and go, the music element doesn't.
+ * pages come and go, the music doesn't.
  */
+
+import { giveUpOnGain, learnVolume, levelOf, type Level } from "./loudness";
 
 /** localStorage: "off" once a customer has turned music off, on every page. */
 const PREF_KEY = "rofoof.sound";
-const VOLUME = 0.6;
 
-interface Track {
-  src: string;
+export interface PlayerTrack {
+  url: string;
   loop: boolean;
   title: string;
+  /** how loud, 0 to 100, as the admin set it */
+  volume: number;
 }
 /** "blocked": the browser wants a tap first. "failed": this file won't play.
- *  "waiting": a product's window has the player; this follows when it closes. */
-type Outcome = "playing" | "blocked" | "failed" | "waiting";
+ *  "waiting": a product's window has the player; this follows when it closes.
+ *  "replaced": stopped, or something else asked for, before it could begin. */
+type Outcome = "playing" | "blocked" | "failed" | "waiting" | "replaced";
 
 let audio: HTMLAudioElement | null = null;
+let level: Level | null = null;
 /** What should be playing: a slow start that is no longer wanted stays silent. */
 let wanted = "";
-let now: Track | null = null;
+let now: PlayerTrack | null = null;
 let playing = false;
 let off: boolean | null = null;
+/** They pressed the button for music themselves, this visit. */
+let invited = false;
 let cancelFade = () => {};
 /** A product's window is open and playing over the page. */
 let front = false;
 /** The page's own music meanwhile, and where it had got to. */
-let behind: { track: Track; at: number } | null = null;
+let behind: { track: PlayerTrack; at: number } | null = null;
+/** Where each background track was left, to carry on from there. */
+const places = new Map<string, number>();
+/** Loads the start of what comes next, so there is no gap before it. */
+let ahead: HTMLAudioElement | null = null;
 const listeners = new Set<() => void>();
-const endings = new Set<(src: string) => void>();
+const endings = new Set<(url: string) => void>();
 
 const notify = () => listeners.forEach((fn) => fn());
 function setPlaying(next: boolean) {
@@ -43,61 +54,84 @@ function setPlaying(next: boolean) {
   notify();
 }
 
-function element(): HTMLAudioElement {
-  if (audio) return audio;
+function element(): { el: HTMLAudioElement; level: Level } {
+  if (audio && level) return { el: audio, level };
   const el = new Audio();
   audio = el;
-  // Not a byte of music until it is about to play.
+  level = levelOf(el);
+  // Not a byte of music until it is wanted.
   el.preload = "none";
   el.addEventListener("playing", () => setPlaying(true));
-  for (const ev of ["pause", "ended", "error"]) el.addEventListener(ev, () => setPlaying(false));
+  for (const ev of ["pause", "ended", "error"]) el.addEventListener(ev, () => audio === el && setPlaying(false));
   el.addEventListener("ended", () => endings.forEach((fn) => fn(el.src)));
   // Safari: play along with whatever the customer is already listening to, and
   // respect the phone's silent switch.
   const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
   if (session) session.type = "ambient";
-  return el;
+  return { el, level };
 }
 
-/** Volume is read-only on iOS, where a fade is simply instant. */
-function fadeTo(el: HTMLAudioElement, to: number, ms: number, done?: () => void) {
+function fadeTo(to: number, ms: number, done?: () => void) {
   cancelFade();
-  const from = el.volume;
+  const l = level;
+  if (!l) return;
+  const from = l.get();
   const begun = performance.now();
   const id = window.setInterval(() => {
     const k = Math.min(1, (performance.now() - begun) / ms);
-    el.volume = from + (to - from) * k;
+    l.set(from + (to - from) * k);
     if (k < 1) return;
     window.clearInterval(id);
     done?.();
-  }, 40);
+  }, 20);
   cancelFade = () => window.clearInterval(id);
 }
 
-async function start(track: Track, at = 0): Promise<Outcome> {
-  const { src, loop, title } = track;
-  wanted = src;
-  now = track;
-  const el = element();
-  if (el.src === src && !el.paused) {
+/** Background music picks up where it was left; an opening starts at its start. */
+function leave() {
+  if (audio && now?.loop && audio.src === now.url) places.set(now.url, audio.currentTime);
+}
+
+async function start(track: PlayerTrack, at?: number): Promise<Outcome> {
+  const { url, loop, title } = track;
+  const loud = track.volume / 100;
+  wanted = url;
+  const { el, level: l } = element();
+  l.wake();
+  if (el.src === url && !el.paused) {
     // Already on, perhaps on its way out: bring it back rather than restart.
+    now = track;
     el.loop = loop;
-    fadeTo(el, VOLUME, 300);
+    fadeTo(loud, 300);
     return "playing";
   }
+  leave();
+  now = track;
   cancelFade();
-  if (el.src !== src) el.src = src;
+  if (el.src !== url) {
+    l.prepare();
+    el.src = url;
+    at ??= loop ? places.get(url) : 0;
+  }
+  if (at) el.currentTime = at;
   el.loop = loop;
-  el.volume = 0;
-  if (at > 0) el.currentTime = at;
+  l.set(0);
   try {
     await el.play();
   } catch (e) {
-    return e instanceof DOMException && e.name === "NotAllowedError" ? "blocked" : "failed";
+    if (wanted !== url) return "replaced";
+    if (e instanceof DOMException && e.name === "NotAllowedError") return "blocked";
+    // An iPhone that won't take the file through a gain still plays it plainly.
+    if (l.led()) {
+      giveUpOnGain();
+      el.removeAttribute("src");
+      audio = level = null;
+      return start(track, at);
+    }
+    return "failed";
   }
-  // Stopped, or another track asked for, while this one was loading: whoever
-  // did that is already seeing to it.
-  if (wanted !== src) return "failed";
+  // Whoever stopped it, or asked for another, is already seeing to that.
+  if (wanted !== url) return "replaced";
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: title || "رفوف",
@@ -105,19 +139,18 @@ async function start(track: Track, at = 0): Promise<Outcome> {
       artwork: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
     });
   }
-  fadeTo(el, VOLUME, 900);
+  // An opening is a greeting: it begins at once. Background music eases in.
+  fadeTo(loud, loop ? 900 : 80);
   return "playing";
 }
 
 function silence() {
   wanted = "";
+  if (!audio || audio.paused) return;
   const el = audio;
-  if (el && !el.paused) fadeTo(el, 0, 350, () => el.pause());
+  leave();
+  fadeTo(0, 350, () => el.pause());
 }
-
-/** Whether this visitor asked their phone to spare their data. */
-export const savingData = () =>
-  !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 
 export const player = {
   subscribe(fn: () => void) {
@@ -127,10 +160,11 @@ export const player = {
     };
   },
   isPlaying: () => playing,
-  /** The track loaded, playing or not. */
-  current: () => audio?.src ?? "",
+  /** Whether this very track is on, or about to be. A file that failed to load
+   *  after play() leaves the element neither paused nor playing. */
+  isOn: (url: string) => wanted === url && !!audio && !audio.paused && !audio.error,
   /** Told the address of each track that plays to its end. */
-  onEnded(fn: (src: string) => void) {
+  onEnded(fn: (url: string) => void) {
     endings.add(fn);
     return () => {
       endings.delete(fn);
@@ -150,6 +184,7 @@ export const player = {
   },
   setOff(next: boolean) {
     off = next;
+    invited = !next;
     try {
       localStorage.setItem(PREF_KEY, next ? "off" : "on");
     } catch {
@@ -157,11 +192,30 @@ export const player = {
     }
     notify();
   },
+  /** Whether this visitor asked their phone to spare their data, and hasn't
+   *  asked for music since. */
+  isSparing: () =>
+    !invited && !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,
 
   /* ------------------------------ the page's ------------------------------ */
 
-  async play(src: string, loop: boolean, title: string): Promise<Outcome> {
-    const track = { src, loop, title };
+  /** Load a track now, so the tap that may start it is answered at once. */
+  async warm(url: string) {
+    await learnVolume();
+    if (audio?.src) return;
+    const { el, level: l } = element();
+    l.prepare();
+    el.preload = "auto";
+    el.src = url;
+  },
+  /** Load the start of the track that follows this one. */
+  warmNext(url: string) {
+    if (ahead?.src === url || audio?.src === url) return;
+    ahead = new Audio();
+    ahead.preload = "auto";
+    ahead.src = url;
+  },
+  async play(track: PlayerTrack): Promise<Outcome> {
     if (front) {
       behind = { track, at: 0 };
       return "waiting";
@@ -175,10 +229,10 @@ export const player = {
 
   /* ----------------------- a product's, over the page's ---------------------- */
 
-  async playOver(src: string, title: string): Promise<Outcome> {
+  async playOver(track: PlayerTrack): Promise<Outcome> {
     if (!front && audio && !audio.paused && now) behind = { track: now, at: audio.currentTime };
     front = true;
-    return start({ src, loop: false, title });
+    return start(track);
   },
   /** The product's track stops; the page's stays waiting for the window to close. */
   silence,
@@ -199,6 +253,7 @@ export const player = {
     return true;
   },
   resume() {
+    level?.wake();
     audio?.play().catch(() => {});
   },
 };

@@ -14,8 +14,8 @@ import {
   type RestockItemDetail,
 } from "@/lib/data/restock";
 
-function revalidateRestock() {
-  revalidateCatalog();
+async function revalidateRestock() {
+  await revalidateCatalog();
   revalidatePath("/dashboard/restock");
 }
 
@@ -73,7 +73,7 @@ export async function applyRestockAction(input: {
   });
   if (error) return rpcFailure(error);
 
-  revalidateRestock();
+  await revalidateRestock();
   return { ok: true };
 }
 

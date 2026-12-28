@@ -151,6 +151,63 @@ and nothing marks it as cut short: "most ordered" was ranked for weeks from half
 the order lines. Count and add up in SQL (`shop_report()`,
 `sales_by_product()`), not over rows in JavaScript.
 
+# Store, sections and filters
+
+- **The store is a section page too**: the same banner, falling shapes and music
+  as `/section/<code>`, under the code `store`. Every look lives in
+  `section_styles`, one row per code: `home`, `store`, `special`, a category's
+  own code, and `sub--<code>` for a part of one (Resident Evil inside gaming). A
+  part wears its section's look wherever it has none of its own (`withSub()`,
+  `lib/sections.ts`).
+- **What a pick means is in `lib/filters.ts`**, for the store and the section
+  pages alike: picks add up inside a row and narrow each other between the rows.
+- **A filter asks the server for nothing.** The catalogue is already on the page,
+  so a press changes the address with `showQuery()` (`lib/url-params.ts`) inside
+  `QuickPicks`, which lights the chip before the grid has been drawn again.
+  `router.push` there would fetch the whole page for every press.
+- **Special orders have no built-in products.** All of them are rows of
+  `special_products`, and `sizes` says whether one comes in large, small or both:
+  never assume two.
+
+# Saving
+
+- **No `router.refresh()` after an action that calls `revalidatePath`.** Its own
+  answer already carries the fresh page. On the pages Next treats as static (`/`,
+  `/special`, `/favorites`) the second request can join a render that was already
+  under way for someone else, and put the page from before the save back up.
+- **Report to a parent from the event, never from an effect that depends on the
+  callback.** With an inline callback that is an endless loop: it redrew the
+  section editor 1,150 times a second for as long as it was open, and showed up
+  as a save button stuck on "…".
+
+# Phone notifications
+
+`app/api/push/route.ts` signs phones up, `lib/push/` seals, signs and sends,
+`public/sw.js` shows them, `lib/push-client.ts` is the page's side.
+
+- **The signing key is made from `SUPABASE_SERVICE_ROLE_KEY`**, so there is no
+  secret to set up. Change that key and every phone signs up again by itself, on
+  its next visit.
+- **`lib/push/hosts.ts` is a security check, not a list of preferences.** Anyone
+  may register an address and the server then posts to it. Without the list that
+  is a way to make our server call any address on the internet.
+- A phone's address is a secret: `push_subscriptions` is closed to everyone but
+  the service role, and only the address's host is ever logged.
+- Permission can't be forced. The browser asks once, only inside a tap, and "no"
+  is final, so our own window asks first (`push-prompt.tsx`) and waits until
+  nothing is open and the hand has paused. An iPhone has notifications only for
+  the installed app.
+
+# Music and the font
+
+- One player for the life of the app (`lib/sound-player.ts`): a phone lets a page
+  play only after a tap, and only the element that tap started. An iPhone ignores
+  `audio.volume`, so the strength an admin sets goes through `lib/loudness.ts`.
+- "Rofoof Sans" (`app/fonts`) is IBM Plex Sans Arabic cut down to Arabic, Kurdish,
+  Persian and Latin, at half the weight. Its licence keeps the name "Plex" for the
+  untouched files, hence the new one. A letter outside that set falls back to the
+  phone's own font; to add one, cut the original again.
+
 # Hosting: Cloudflare Workers (OpenNext)
 
 The app runs on Cloudflare Workers through `@opennextjs/cloudflare`, not on

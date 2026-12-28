@@ -1,10 +1,10 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/dal";
-import { TAGS } from "@/lib/data/tags";
+import { refreshShop } from "@/lib/cache";
 import type { FeaturedGroup } from "@/lib/products";
 
 /**
@@ -14,9 +14,9 @@ import type { FeaturedGroup } from "@/lib/products";
 
 type Result = { ok: boolean; error?: string };
 
-function revalidateShowcase() {
-  revalidateTag(TAGS.products, "max");
-  revalidateTag(TAGS.settings, "max");
+async function revalidateShowcase() {
+  await refreshShop("products");
+  await refreshShop("settings");
   revalidatePath("/");
   revalidatePath("/store");
   revalidatePath("/dashboard/featured");
@@ -58,7 +58,7 @@ export async function createFeaturedGroupAction(input: {
     .single();
   if (error || !data) return { ok: false, error: error?.message ?? "insert_failed" };
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return {
     ok: true,
     group: {
@@ -89,7 +89,7 @@ export async function renameFeaturedGroupAction(
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return { ok: true };
 }
 
@@ -124,7 +124,7 @@ export async function setFeaturedGroupLinkAction(
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return { ok: true };
 }
 
@@ -138,7 +138,7 @@ export async function deleteFeaturedGroupAction(id: string): Promise<Result> {
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return { ok: true };
 }
 
@@ -170,7 +170,7 @@ export async function moveFeaturedGroupAction(id: string, dir: -1 | 1): Promise<
   ]);
   if (e1 || e2) return { ok: false, error: (e1 ?? e2)!.message };
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return { ok: true };
 }
 
@@ -194,7 +194,7 @@ export async function toggleProductInGroupAction(
         .eq("product_id", productId);
   if (error) return { ok: false, error: error.message };
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return { ok: true };
 }
 
@@ -220,7 +220,7 @@ export async function setProductGroupsAction(
     if (error) return { ok: false, error: error.message };
   }
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return { ok: true };
 }
 
@@ -239,6 +239,6 @@ export async function addProductsToGroupAction(
     .upsert(clean.map((product_id) => ({ group_id: groupId, product_id })));
   if (error) return { ok: false, error: error.message };
 
-  revalidateShowcase();
+  await revalidateShowcase();
   return { ok: true };
 }

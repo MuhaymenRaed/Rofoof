@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isValidPhone, sanitizePhoneInput } from "@/lib/contact";
@@ -21,6 +22,7 @@ import {
   sendOrderTelegramNotification,
   sendOrderCancelledTelegramNotification,
 } from "@/lib/telegram";
+import { announceOrders } from "@/lib/push/send";
 import { translate } from "@/lib/i18n";
 import { parseSpec, requestSummary, splitSpecialItems } from "@/lib/special";
 import type { OrderStatusDb } from "@/lib/supabase/types";
@@ -989,18 +991,19 @@ export async function updateOrderStatusAction(
   code: string,
   status: OrderStatusDb,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   if (!STATUSES.includes(status)) return { ok: false, error: "invalid_status" };
 
+  const supabase = await createSupabaseServerClient();
   // Take the stock BEFORE marking the order accepted, so an order that can't
   // actually be filled never gets a status saying it will be. Releasing runs
   // after the write instead — putting pieces back can't fail for lack of them.
-  if (consumesStock(status)) {
-    const stockErr = await moveOrderStock(code, true);
-    if (stockErr) return { ok: false, error: stockErr };
-  }
+  const [stockErr, { data: was }] = await Promise.all([
+    consumesStock(status) ? moveOrderStock(code, true) : null,
+    supabase.from("orders").select("status").eq("code", code).maybeSingle(),
+  ]);
+  if (stockErr) return { ok: false, error: stockErr };
 
-  const supabase = await createSupabaseServerClient();
   const { error } = await supabase
     .from("orders")
     // Nothing in the database moves updated_at, and the customer's bell says
@@ -1019,6 +1022,12 @@ export async function updateOrderStatusAction(
 
   if (!consumesStock(status)) await moveOrderStock(code, false);
 
+  // Then the customer's phone, once the admin has their answer. Only a step
+  // forward: going back is the admin putting something right, not news.
+  if (was && STATUSES.indexOf(status) > STATUSES.indexOf(was.status)) {
+    after(() => announceOrders([code], admin.id));
+  }
+
   revalidatePath("/dashboard/orders");
   revalidatePath("/dashboard");
   revalidateTag(TAGS.sales, "max");
@@ -1030,7 +1039,7 @@ export async function updateOrderStatusAction(
   // and the "out of stock" tile stayed put, while the inventory list (which
   // reads live) had already moved. The same admin looking at both saw stock
   // that had changed in one place and not the other.
-  revalidateCatalog();
+  await revalidateCatalog();
   return { ok: true };
 }
 
@@ -1295,7 +1304,7 @@ export async function cancelOrderAdminAction(code: string): Promise<{
 
   // The pieces went back on the shelf above; make the storefront and the
   // stock KPIs see them (see updateOrderStatusAction).
-  revalidateCatalog();
+  await revalidateCatalog();
 
   if (snap) {
     const itemCount = orderedPieces(snap);
@@ -1330,6 +1339,10 @@ export async function cancelOrderAdminAction(code: string): Promise<{
 /**
  * Bulk status move for the order-cards grid. Each entry carries its own target
  * status (computed client-side as next/previous step per card), validated here.
+ *
+ * The customers' phones are told separately (announceOrdersAction), a few orders
+ * at a time: this one call already makes two requests an order, and a Worker may
+ * only make so many.
  */
 export async function updateManyOrderStatusesAction(
   updates: { code: string; status: OrderStatusDb }[],
@@ -1384,7 +1397,7 @@ export async function updateManyOrderStatusesAction(
   revalidateTag(TAGS.sales, "max");
   revalidatePath("/orders");
   // Same as the single-order path: the batch may have moved stock.
-  revalidateCatalog();
+  await revalidateCatalog();
   return {
     ok: failed.length === 0,
     failed,

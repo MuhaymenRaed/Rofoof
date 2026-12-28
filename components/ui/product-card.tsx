@@ -186,13 +186,9 @@ export function ProductCard({
         <div className="mt-auto flex items-end justify-between gap-2 pt-3">
           {/* New price first, list price struck beside it — same reading order
               as the quick view, so the card and the modal tell one story. */}
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 leading-tight">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 whitespace-nowrap leading-tight">
+            {showFrom && <span className="text-[10px] font-semibold text-ink-3">{t("product.from")}</span>}
             <span className="text-sm font-extrabold" style={{ color: "var(--c)" }}>
-              {showFrom && (
-                <span className="me-1 text-[10px] font-semibold text-ink-3">
-                  {t("product.from")}
-                </span>
-              )}
               {formatPrice(sale.price, lang)}
             </span>
             {sale.active && (

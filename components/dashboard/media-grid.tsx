@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
 import { RetryImage } from "@/components/ui/retry-image";
 import { Plus, Star, X } from "@/components/icons";
@@ -36,15 +36,20 @@ export function MediaGrid({
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(0);
   const [failed, setFailed] = useState(false);
+  /** batches still going up: a second one can be picked while the first runs */
+  const batches = useRef(0);
   const room = max - urls.length - uploading;
-  const busy = uploading > 0;
-  useEffect(() => onBusy?.(busy), [busy, onBusy]);
 
   async function add(files: File[]) {
     const queue = files.slice(0, room);
     if (queue.length === 0) return;
     setFailed(false);
     setUploading((n) => n + queue.length);
+    // Said when uploading starts and ends, never from an effect: the caller
+    // answers with a new state, and with a new `onBusy` in every render the two
+    // would keep each other going for as long as the window is open.
+    batches.current += 1;
+    onBusy?.(true);
     // Two at a time: enough to keep a phone's connection busy, not choked.
     const worker = async () => {
       for (let f = queue.shift(); f; f = queue.shift()) {
@@ -55,6 +60,8 @@ export function MediaGrid({
       }
     };
     await Promise.all([worker(), worker()]);
+    batches.current -= 1;
+    if (batches.current === 0) onBusy?.(false);
   }
 
   return (

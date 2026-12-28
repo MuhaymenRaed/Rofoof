@@ -14,7 +14,6 @@ import { translate, type DictKey, type Lang } from "@/lib/i18n";
 import type {
   CategoryInfo,
   CustomCartRequest,
-  CustomPricing,
   FandomInfo,
   FeaturedGroup,
   ManualCartOrder,
@@ -26,7 +25,6 @@ import type {
 } from "@/lib/products";
 import { stockCeilingFor } from "@/lib/products";
 import {
-  legacySpecialProducts,
   specialLineTotal,
   specialLineUnits,
   type SpecialCartLine,
@@ -40,6 +38,7 @@ import {
   type LinePricing,
 } from "@/lib/pricing";
 import { useAuth } from "@/components/providers/auth-provider";
+import { applyWishChanges, readWishChanges, wishChangesSent, writeWishChanges } from "@/lib/wish-changes";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface CartLine {
@@ -146,9 +145,9 @@ interface StoreContextValue {
    * placeOrderAction.
    */
   dropUnavailable: (id: string) => boolean;
-  /** custom design requests queued in the cart alongside products */
+  /** classic custom requests in baskets from before special orders; nothing
+   *  makes new ones, but they can still be ordered or removed */
   customRequests: CustomCartRequest[];
-  addCustomRequest: (req: Omit<CustomCartRequest, "id">) => void;
   removeCustomRequest: (id: string) => void;
   /** admin-only manual order lines queued in the cart */
   manualOrders: ManualCartOrder[];
@@ -170,12 +169,7 @@ interface StoreContextValue {
   quickView: Product | null;
   openQuickView: (id: string) => void;
   closeQuickView: () => void;
-  /** classic per-image prices, still used by the fallback special products */
-  customPricing: CustomPricing[];
-  /**
-   * What /special offers: the admin's special products, or the classic custom
-   * requests while there are none (see legacySpecialProducts).
-   */
+  /** what /special offers: the admin's special products */
   specialProducts: SpecialProduct[];
   getSpecial: (id: string) => SpecialProduct | undefined;
   /** each section's banner, falling shapes and music, by section code */
@@ -209,7 +203,6 @@ type ActionsValue = Pick<
   | "clearCart"
   | "clearRemovedLines"
   | "dropUnavailable"
-  | "addCustomRequest"
   | "removeCustomRequest"
   | "addManualOrder"
   | "removeManualOrder"
@@ -240,7 +233,6 @@ type CatalogValue = Pick<
   | "offers"
   | "volumeTiers"
   | "siteSettings"
-  | "customPricing"
   | "specialProducts"
   | "getSpecial"
   | "sectionStyles"
@@ -328,8 +320,7 @@ export function StoreProvider({
   offers,
   volumeTiers,
   siteSettings: serverSettings,
-  customPricing,
-  specialProducts: liveSpecials = NO_SPECIALS,
+  specialProducts = NO_SPECIALS,
   sectionStyles = NO_STYLES,
   initialAnnouncement,
 }: {
@@ -342,12 +333,11 @@ export function StoreProvider({
   offers: Offer[];
   volumeTiers: VolumeTier[];
   siteSettings: SiteSettings;
-  customPricing: CustomPricing[];
   specialProducts?: SpecialProduct[];
   sectionStyles?: Record<string, SectionStyle>;
   initialAnnouncement: AnnouncementSettings | null;
 }) {
-  const { user } = useAuth();
+  const { user, ready: authReady } = useAuth();
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
 
   const [lang, setLang] = useState<Lang>("ar");
@@ -374,12 +364,6 @@ export function StoreProvider({
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const getProduct = useCallback((id: string) => productMap.get(id), [productMap]);
 
-  // The admin's special products, or the classic requests until there is one —
-  // so a custom design can always be ordered (lib/special.ts).
-  const specialProducts = useMemo(
-    () => (liveSpecials.length > 0 ? liveSpecials : legacySpecialProducts(customPricing)),
-    [liveSpecials, customPricing],
-  );
   const specialMap = useMemo(() => new Map(specialProducts.map((p) => [p.id, p])), [specialProducts]);
   const getSpecial = useCallback((id: string) => specialMap.get(id), [specialMap]);
 
@@ -459,7 +443,7 @@ export function StoreProvider({
   // list that actually loaded — an empty one is a failed read or a shop with no
   // special product, and neither is a reason to empty anybody's basket.
   useEffect(() => {
-    if (liveSpecials.length === 0) return;
+    if (specialProducts.length === 0) return;
     const gone = specialOrders.filter((l) => !specialMap.has(l.specialId));
     if (gone.length === 0) return;
     setSpecialOrders((prev) => prev.filter((l) => specialMap.has(l.specialId)));
@@ -467,7 +451,7 @@ export function StoreProvider({
       ...prev,
       ...gone.map((l) => ({ nameAr: l.nameAr, nameEn: l.nameEn || l.nameAr })),
     ]);
-  }, [specialOrders, liveSpecials.length, specialMap]);
+  }, [specialOrders, specialProducts.length, specialMap]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // --- real clock, once we're past the prerender (see `now` on the context).
@@ -530,15 +514,62 @@ export function StoreProvider({
     };
   }, [cartOpen, quickViewId]);
 
-  // --- keep favorites scoped to the signed-in account (never leak between
-  // users sharing a browser — e.g. an admin testing, then a real customer).
-  // On login: the DB is authoritative. A *guest's* pre-login picks on this
-  // device are merged in once (a nice-to-have); anything left over from a
-  // *previous different account*'s session is discarded, not merged.
+  // --- favorites belong to the signed-in account (never leak between users
+  // sharing a browser — e.g. an admin testing, then a real customer).
+  // Signed in, the DB decides; this device adds only the hearts tapped on it
+  // (lib/wish-changes.ts), a guest's from before signing in included.
   // On logout: wipe the wishlist from this device so it can't bleed into
   // whichever account signs in here next.
   const userId = user?.id;
   const prevUserIdRef = useRef<string | undefined>(undefined);
+  /** Hearts tapped since the page opened: they beat a list read before the tap. */
+  const tappedRef = useRef<Record<string, boolean>>({});
+  /** One sending at a time, so a heart on and off again lands in that order. */
+  const sendingRef = useRef<Promise<void>>(Promise.resolve());
+
+  /** Send this device's unconfirmed hearts. What doesn't arrive waits for the
+   *  next page, or for the connection to return. */
+  const sendWishes = useCallback(
+    (uid: string) => {
+      const send = async (on: boolean, list: string[]): Promise<void> => {
+        if (list.length === 0) return;
+        // favorites uses soft delete, so an un-hearted row stays behind and a
+        // re-hearted one is brought back.
+        const { error } = on
+          ? await supabase
+              .from("favorites")
+              .upsert(list.map((id) => ({ user_id: uid, product_id: id, is_deleted: false, deleted_at: null })))
+          : await supabase
+              .from("favorites")
+              .update({ is_deleted: true, deleted_at: new Date().toISOString() })
+              .eq("user_id", uid)
+              .in("product_id", list);
+        // A product that no longer exists can't be a favourite: 23503 refuses
+        // the whole batch, so find it alone and let it go.
+        const gone = error?.code === "23503";
+        if (gone && list.length > 1) {
+          await Promise.all(list.map((id) => send(on, [id])));
+          return;
+        }
+        if (error && !gone) {
+          console.error("[favorites] sync failed:", error.message);
+          return;
+        }
+        wishChangesSent(uid, Object.fromEntries(list.map((id) => [id, on])));
+      };
+      sendingRef.current = sendingRef.current.then(async () => {
+        const pending = readWishChanges();
+        if (!pending || pending.of !== uid) return;
+        const ids = Object.keys(pending.set);
+        await Promise.all([
+          send(true, ids.filter((id) => pending.set[id])),
+          send(false, ids.filter((id) => !pending.set[id])),
+        ]);
+      });
+    },
+    [supabase],
+  );
+
   useEffect(() => {
     const previousUserId = prevUserIdRef.current;
     prevUserIdRef.current = userId;
@@ -555,19 +586,29 @@ export function StoreProvider({
         // Special orders carry this person's own pictures, and may carry a
         // price only an admin can use.
         setSpecialOrders([]);
+        tappedRef.current = {};
+        writeWishChanges(null);
         try {
           localStorage.removeItem(LS.wish);
           localStorage.removeItem(LS.cart);
           localStorage.removeItem(LS.manual);
           localStorage.removeItem(LS.special);
         } catch {}
+      } else if (authReady && !readWishChanges()) {
+        // A guest from before their hearts were noted down: the list is theirs.
+        writeWishChanges({ of: null, set: Object.fromEntries(wishlistRef.current.map((id) => [id, true])) });
       }
       return;
     }
 
+    // From here the device's changes are this account's. A guest's come along;
+    // another account's do not.
+    if (previousUserId && previousUserId !== userId) tappedRef.current = {};
+    const held = readWishChanges();
+    writeWishChanges({ of: userId, set: held && (held.of === null || held.of === userId) ? held.set : {} });
+
     let active = true;
     (async () => {
-      // favorites uses soft delete — un-hearted rows stay behind as is_deleted.
       const { data, error } = await supabase
         .from("favorites")
         .select("product_id")
@@ -580,32 +621,21 @@ export function StoreProvider({
         return;
       }
       if (!active || !data) return;
-
-      const remote = data.map((r) => r.product_id);
-      // Only trust locally-stored picks on a fresh guest→user login; a
-      // user→user transition means they belong to someone else.
-      const guestPicks = previousUserId ? [] : wishlistRef.current;
-      const missing = guestPicks.filter((id) => !remote.includes(id));
-      setWishlist(Array.from(new Set([...guestPicks, ...remote])));
-
-      if (missing.length > 0) {
-        const { error: upErr } = await supabase
-          .from("favorites")
-          .upsert(
-            missing.map((id) => ({
-              user_id: userId,
-              product_id: id,
-              is_deleted: false,
-              deleted_at: null,
-            })),
-          );
-        if (upErr) console.error("[favorites] merging guest picks failed:", upErr.message);
-      }
+      setWishlist(
+        applyWishChanges(
+          data.map((r) => r.product_id),
+          { ...readWishChanges()?.set, ...tappedRef.current },
+        ),
+      );
+      sendWishes(userId);
     })();
+    const online = () => sendWishes(userId);
+    window.addEventListener("online", online);
     return () => {
       active = false;
+      window.removeEventListener("online", online);
     };
-  }, [userId, supabase]);
+  }, [userId, authReady, supabase, sendWishes]);
 
   const toggleLang = useCallback(() => setLang((l) => (l === "ar" ? "en" : "ar")), []);
   const t = useCallback((key: DictKey) => translate(key, lang), [lang]);
@@ -737,10 +767,6 @@ export function StoreProvider({
     setSpecialOrders((prev) => prev.filter((l) => l.id !== id));
   }, []);
 
-  const addCustomRequest = useCallback((req: Omit<CustomCartRequest, "id">) => {
-    setCustomRequests((prev) => [...prev, { ...req, id: crypto.randomUUID() }]);
-  }, []);
-
   const removeCustomRequest = useCallback((id: string) => {
     setCustomRequests((prev) => prev.filter((r) => r.id !== id));
   }, []);
@@ -761,26 +787,15 @@ export function StoreProvider({
         return has ? prev.filter((w) => w !== id) : [...prev, id];
       });
 
-      // Mirror to the DB outside the state updater (updaters must stay pure —
-      // React can invoke them twice), and surface failures instead of hiding them.
-      if (!userId) return;
-      const wasWished = wishlistRef.current.includes(id);
-      void (async () => {
-        // Soft delete on remove, and un-delete on re-add (the row may already
-        // exist from a previous un-heart).
-        const { error } = wasWished
-          ? await supabase
-              .from("favorites")
-              .update({ is_deleted: true, deleted_at: new Date().toISOString() })
-              .eq("user_id", userId)
-              .eq("product_id", id)
-          : await supabase
-              .from("favorites")
-              .upsert({ user_id: userId, product_id: id, is_deleted: false, deleted_at: null });
-        if (error) console.error("[favorites] sync failed:", error.message);
-      })();
+      // Noted down outside the state updater (updaters must stay pure — React
+      // can invoke them twice), then sent if there is an account to send it to.
+      const on = !wishlistRef.current.includes(id);
+      tappedRef.current = { ...tappedRef.current, [id]: on };
+      const held = readWishChanges();
+      writeWishChanges({ of: userId ?? held?.of ?? null, set: { ...held?.set, [id]: on } });
+      if (userId) sendWishes(userId);
     },
-    [userId, supabase],
+    [userId, sendWishes],
   );
 
   const openCart = useCallback(() => setCartOpen(true), []);
@@ -879,7 +894,6 @@ export function StoreProvider({
       clearCart,
       clearRemovedLines,
       dropUnavailable,
-      addCustomRequest,
       removeCustomRequest,
       addManualOrder,
       removeManualOrder,
@@ -906,7 +920,6 @@ export function StoreProvider({
       clearCart,
       clearRemovedLines,
       dropUnavailable,
-      addCustomRequest,
       removeCustomRequest,
       addManualOrder,
       removeManualOrder,
@@ -937,7 +950,6 @@ export function StoreProvider({
       offers,
       volumeTiers,
       siteSettings,
-      customPricing,
       specialProducts,
       getSpecial,
       sectionStyles,
@@ -959,7 +971,6 @@ export function StoreProvider({
       offers,
       volumeTiers,
       siteSettings,
-      customPricing,
       specialProducts,
       getSpecial,
       sectionStyles,

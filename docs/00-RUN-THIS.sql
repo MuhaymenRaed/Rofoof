@@ -16,6 +16,13 @@
 --      products and buyers.
 --    - From now on, which app visitors come from and what kind of phone they
 --      use. No names, no numbers.
+--    - Special orders become five general products: stickers, brooches, medals,
+--      posters and disc medals. You choose if a product comes in two sizes or
+--      one. The first time it runs, the sample cards leave; a card you renamed
+--      or made yourself stays.
+--    - How loud each sound plays, music for special products, and the style of
+--      the home page message.
+--    - Notifications that reach the phone when the shop is closed.
 -- ============================================================================
 
 begin;
@@ -27,7 +34,8 @@ begin
   if to_regprocedure('public.place_order(text,text,text,text,text,text,jsonb,jsonb,text)') is null
      or to_regprocedure('public.is_admin()') is null
      or to_regclass('public.products') is null
-     or to_regclass('public.featured_group_products') is null then
+     or to_regclass('public.featured_group_products') is null
+     or to_regclass('public.settings') is null then
     raise exception 'This is not the rofoof database. Open the rofoof project in Supabase and run it there. Nothing was changed.';
   end if;
   if to_regprocedure('public.special_sizes()') is null
@@ -277,9 +285,201 @@ $fn$;
 revoke all on function public.shop_report(date, date, date) from public, anon, authenticated;
 grant execute on function public.shop_report(date, date, date) to service_role;
 
+-- 5. Special orders: five general products, in one size or two ----------------------------
+--    sizes: 'both'   large and small, each with its own price
+--           'large'  one size (for stickers: only the sheet of 30)
+--           'small'  for stickers only: just the sheet of 15
+--           ''       not chosen yet: stickers and brooches both, the rest one
+
+-- The sample cards leave once, the first time this file runs.
+select set_config('rofoof.first_run',
+  case when exists (select 1 from information_schema.columns
+                     where table_schema = 'public' and table_name = 'special_products' and column_name = 'sizes')
+       then 'no' else 'yes' end, true);
+
+alter table public.special_products
+  add column if not exists sizes        text     not null default '' check (sizes in ('', 'both', 'large', 'small')),
+  add column if not exists music_url    text     not null default '' check (char_length(music_url) <= 500),
+  add column if not exists music_title  text     not null default '' check (char_length(music_title) <= 120),
+  add column if not exists music_volume smallint not null default 60 check (music_volume between 5 and 100);
+
+-- Two more kinds: a disc medal, and anything else you make.
+alter table public.special_products drop constraint if exists special_products_kind_check;
+alter table public.special_products add constraint special_products_kind_check
+  check (kind in ('sticker', 'brooch', 'medal', 'poster', 'disc', 'other'));
+
+do $mig$
+declare
+  r record;
+begin
+  for r in
+    select c.conrelid::regclass as tbl, c.conname, pg_get_constraintdef(c.oid) as def
+      from pg_constraint c
+     where c.conrelid in ('public.order_items'::regclass, 'public.orders'::regclass)
+       and c.contype = 'c'
+       and (pg_get_constraintdef(c.oid) like '%custom_kind%' or pg_get_constraintdef(c.oid) like '%custom_type%')
+       and pg_get_constraintdef(c.oid) like '%''medal''::%'
+       and pg_get_constraintdef(c.oid) not like '%''disc''%'
+  loop
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+    execute format('alter table %s add constraint %I %s', r.tbl, r.conname,
+      regexp_replace(r.def, '''medal''::([a-z ]+)', '''medal''::\1, ''disc''::\1, ''other''::\1'));
+  end loop;
+end
+$mig$;
+
+-- Checkout goes by the product's own sizes instead of by its kind. Reads the live
+-- place_order(), changes those lines, and leaves the rest exactly as it is.
+do $mig$
+declare
+  v_fn  regprocedure := 'public.place_order(text,text,text,text,text,text,jsonb,jsonb,text)'::regprocedure;
+  v_src text := replace(pg_get_functiondef(v_fn), E'\r\n', E'\n');
+  v_old text[] := array[
+    'if v_sp.kind <> ''brooch'' and not (v_sp.kind = ''medal'' and v_sp.price_small is not null) then',
+    'when ''large'' then case v_sp.kind when ''brooch'' then '' — كبير'' else '' — كبيرة'' end',
+    'when ''small'' then case v_sp.kind when ''brooch'' then '' — صغير'' else '' — صغيرة'' end'];
+  v_new text[] := array[
+    'if not (v_sp.sizes = ''both'' or (v_sp.sizes = '''' and (v_sp.kind = ''brooch'' or (v_sp.kind = ''medal'' and v_sp.price_small is not null)))) then',
+    'when ''large'' then case when v_sp.kind in (''brooch'', ''poster'') then '' — كبير'' else '' — كبيرة'' end',
+    'when ''small'' then case when v_sp.kind in (''brooch'', ''poster'') then '' — صغير'' else '' — صغيرة'' end'];
+begin
+  for i in 1 .. 3 loop
+    if position(v_old[i] in v_src) > 0 then
+      v_src := replace(v_src, v_old[i], v_new[i]);
+    elsif position(v_new[i] in v_src) = 0 then
+      raise exception 'The checkout function is not the one this file was written for. Nothing was changed: send me this message.';
+    end if;
+  end loop;
+  v_src := replace(v_src,
+    '-- brooch / medal / poster, priced per piece. Brooches come in two sizes',
+    '-- Anything but stickers, priced per piece. A product may come in two sizes');
+  v_src := replace(v_src, $o$-- A size means nothing on a medal or a poster, so it is dropped. The one
+          -- exception is a medal that still has a small price, from when medals came
+          -- in two sizes: a page that offers it must be charged what it shows.$o$,
+    $n$-- A product sold in one size has one price, so a size on it is dropped.$n$);
+  execute v_src;
+end
+$mig$;
+
+do $seed$
+declare
+  k          record;
+  v_id       uuid;
+  v_price    int;
+  v_photo    text;
+  v_names    text[] := array['ستكرات أنمي من صورك', 'ستكرات ألعاب من صورك', 'ميدالية بشخصيتك المفضلة',
+    'ستكرات بناتية من صورك', 'بروش أنمي من صورتك', 'ستكرات أبطال وأفلام من صورك', 'بوستر من صورتك',
+    'ستكرات كرتون من صورك', 'ميدالية بالشعار الذي تختاره', 'ستكرات لتخصصك الجامعي',
+    'بروش أبطال وألعاب من صورتك', 'ستكرات لهواياتك واهتماماتك'];
+  v_names_en text[] := array['Anime stickers from your pictures', 'Gaming stickers from your pictures',
+    'Keyring of your favourite character', 'Girly stickers from your pictures', 'Anime brooch from your picture',
+    'Hero and movie stickers from your pictures', 'Poster from your picture', 'Cartoon stickers from your pictures',
+    'Keyring of any logo you choose', 'Stickers for your college major', 'Hero and gaming brooch from your picture',
+    'Stickers for your hobbies'];
+  v_keep     uuid[] := '{}';
+begin
+  if current_setting('rofoof.first_run', true) is distinct from 'yes' then return; end if;
+
+  for k in
+    select * from (values
+      (1, 'sticker', 'stickers',     'both',  'ستكرات حسب الطلب',          'Custom stickers',
+          'أرسل صورك ونرتبها ستكرات على الورقة.', 'Send your pictures and we lay them out as stickers on the sheet.', 2400),
+      (2, 'brooch',  'brooches',     'both',  'بروشات حسب الطلب',          'Custom brooches',
+          'بروش دائري بدبوس من الخلف، نطبع عليه صورتك.', 'A round brooch with a pin on the back, printed with your picture.', 1000),
+      (3, 'medal',   'medals',       'large', 'ميداليات حسب الطلب',        'Custom medals',
+          'ميدالية مفاتيح نصنعها من صورتك.', 'A keyring medal made from your picture.', 3000),
+      (4, 'poster',  'posters',      'large', 'بوسترات حسب الطلب',         'Custom posters',
+          'أرسل صورتك ونطبعها بوستر.', 'Send your picture and we print it as a poster.', 1000),
+      (5, 'disc',    'ps-keychains', 'large', 'ميداليات أقراص حسب الطلب', 'Custom disc medals',
+          'ميدالية على شكل علبة قرص لعبة، بالغلاف الذي ترسله.', 'A medal shaped like a game disc case, with the cover you send.', 3000)
+    ) as x(n, kind, type_code, sizes, name_ar, name_en, about_ar, about_en, fallback)
+  loop
+    -- One card of each kind stays and becomes the general one: a card you named
+    -- yourself before any sample, then the one you put first.
+    select p.id into v_id from public.special_products p
+     where p.kind = k.kind and not p.is_deleted
+     order by (p.name_ar = any (v_names)), not p.is_active, p.sort_order, p.created_at limit 1;
+
+    if v_id is not null then
+      update public.special_products p
+         set name_ar = case when p.name_ar = any (v_names) then k.name_ar else p.name_ar end,
+             name_en = case when p.name_en = any (v_names_en) then k.name_en else p.name_en end,
+             sizes = k.sizes, sort_order = k.n, is_active = true, updated_at = now()
+       where p.id = v_id;
+    else
+      -- What the shop asks for most of that type, and its newest picture.
+      select mode() within group (order by p.price) into v_price
+        from public.products p
+       where p.is_active and not p.is_deleted and p.price > 0 and k.kind <> 'sticker'
+         and exists (select 1 from public.product_categories t where t.product_id = p.id and t.category_code = k.type_code);
+      select p.images[1] into v_photo
+        from public.products p
+       where p.is_active and not p.is_deleted
+         and p.images[1] like 'https://media.rofoof.net/product-images/%'
+         and exists (select 1 from public.product_categories t where t.product_id = p.id and t.category_code = k.type_code)
+       order by p.created_at desc limit 1;
+      insert into public.special_products
+        (kind, name_ar, name_en, description_ar, description_en, samples, price, price_small, waterproof_extra, sizes, sort_order)
+      values
+        (k.kind, k.name_ar, k.name_en, k.about_ar, k.about_en,
+         case when v_photo is null then '{}'::text[] else array[v_photo] end,
+         coalesce(v_price, k.fallback), case when k.kind = 'sticker' then 1200 end,
+         case when k.kind = 'sticker' then 1000 end, k.sizes, k.n)
+      returning id into v_id;
+    end if;
+    v_keep := v_keep || v_id;
+  end loop;
+
+  -- The other samples leave. Nothing is erased: they are only marked deleted.
+  update public.special_products
+     set is_deleted = true, is_active = false, updated_at = now()
+   where not is_deleted and not (id = any (v_keep)) and name_ar = any (v_names);
+  -- Anything you made yourself stays, after the five.
+  update public.special_products set sort_order = sort_order + 10
+   where not is_deleted and not (id = any (v_keep));
+end
+$seed$;
+
+-- 6. How loud each sound plays, and the style of the home message -------------------------
+--    60 is how loud everything has played until now.
+
+alter table public.section_styles
+  add column if not exists music_volume smallint not null default 60 check (music_volume between 5 and 100),
+  add column if not exists intro_volume smallint not null default 60 check (intro_volume between 5 and 100);
+alter table public.products
+  add column if not exists music_volume smallint not null default 60 check (music_volume between 5 and 100);
+-- '' follows the season.
+alter table public.settings
+  add column if not exists home_note_style text not null default '' check (home_note_style in ('', 'rofoof', 'christmas'));
+
+-- 7. Phones that asked for notifications ----------------------------------------------------
+--    One row per phone or computer: the address its browser gave us, and whose
+--    account was open on it. Only the server can read or write it.
+
+create table if not exists public.push_subscriptions (
+  endpoint   text primary key check (char_length(endpoint) between 20 and 1000 and endpoint ~ '^https://[^[:space:]]+$'),
+  p256dh     text not null check (p256dh ~ '^[A-Za-z0-9_-]{80,100}$'),
+  auth       text not null check (auth ~ '^[A-Za-z0-9_-]{16,40}$'),
+  -- null = nobody was signed in. A deleted account leaves a guest's phone.
+  user_id    uuid references auth.users(id) on delete set null,
+  lang       text not null default 'ar' check (lang in ('ar', 'en')),
+  -- opened from the home screen, not in a browser tab
+  installed  boolean not null default false,
+  created_at timestamptz not null default now(),
+  seen_at    timestamptz not null default now()
+);
+-- The orders placed on it without an account: the ones it is told about.
+alter table public.push_subscriptions
+  add column if not exists order_codes text[] not null default '{}' check (cardinality(order_codes) <= 10);
+create index if not exists push_subscriptions_user_idx
+  on public.push_subscriptions (user_id) where user_id is not null;
+alter table public.push_subscriptions enable row level security;
+revoke all on public.push_subscriptions from public, anon, authenticated;
+grant all on public.push_subscriptions to service_role;
+
 notify pgrst, 'reload schema';
 
--- 5. Prove it, then undo the proof ------------------------------------------------------
+-- 8. Prove it, then undo the proof ------------------------------------------------------
 
 do $test$
 declare
@@ -288,8 +488,41 @@ declare
   v_again  text;
   v_after  text;
   v_rep    jsonb;
+  v_url    text := 'https://media.rofoof.net/custom-artwork/probe-w4096.webp';
+  v_ids    uuid[] := array[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
+  v_got    text;
 begin
   begin
+    insert into public.push_subscriptions (endpoint, p256dh, auth)
+    values ('https://fcm.googleapis.com/fcm/send/probe', repeat('B', 87), repeat('a', 22));
+
+    -- One order of every kind, in two sizes where the product has them.
+    insert into public.special_products (id, kind, name_ar, price, price_small, sizes) values
+      (v_ids[1], 'sticker', 'probe', 5000, 3000, 'both'),
+      (v_ids[2], 'brooch',  'probe', 1000,  700, 'both'),
+      (v_ids[3], 'medal',   'probe', 2500, 2000, 'both'),
+      (v_ids[4], 'poster',  'probe', 4000, 1500, 'large'),
+      (v_ids[5], 'disc',    'probe', 3500, null, 'large'),
+      (v_ids[6], 'other',   'probe', 6000, null, '');
+    perform public.place_order(
+      'probe', '07700000000', 'karbala', 'probe', null, null, '[]'::jsonb,
+      jsonb_build_array(jsonb_build_object('type', 'special', 'special_id', v_ids[1], 'sheets', jsonb_build_array(
+        jsonb_build_object('size', 'large', 'designs', jsonb_build_array(jsonb_build_object('url', v_url, 'copies', 20))),
+        jsonb_build_object('size', 'small', 'designs', jsonb_build_array(jsonb_build_object('url', v_url, 'copies', 5))))))
+      || (select jsonb_agg(jsonb_build_object('type', 'special', 'special_id', v_ids[g], 'designs', jsonb_build_array(
+            jsonb_build_object('url', v_url, 'copies', 2, 'size', 'large'),
+            jsonb_build_object('url', v_url, 'copies', 1, 'size', 'small'))) order by g) from generate_series(2, 6) g));
+    -- Two large and one small of each: 2 x 1000 + 700, 2 x 2500 + 2000; then
+    -- three at one price: 4000, 3500, 6000.
+    select string_agg(s.total::text, ',' order by s.request) || ' on ' || sum(s.lines)::text into v_got
+      from (select (i.custom_spec->>'request')::int as request, sum(i.unit_price * i.qty) as total, count(*) as lines
+              from public.order_items i
+             where i.order_id = (select x.order_id from public.order_items x where x.custom_spec->>'special_id' = v_ids[6]::text)
+             group by 1) s;
+    if v_got is distinct from '8000,2700,7000,12000,10500,18000 on 9' then
+      raise exception 'The price check failed: got %. Nothing was changed.', v_got;
+    end if;
+
     -- Asked as a visitor: the same answer twice, and another one after a change.
     set local role anon;
     v_before := public.catalog_version();
@@ -324,7 +557,8 @@ $test$;
 
 commit;
 
--- What you should see: every line "ready".
+-- What you should see: eight lines that say "ready", then your special products
+-- with their prices.
 select part, status from (
   select 1 as n, 'Less data used' as part,
          case when has_function_privilege('anon', 'public.catalog_version()', 'execute') then 'ready' else 'MISSING' end as status
@@ -338,5 +572,32 @@ select part, status from (
   select 4, 'Where visitors come from',
          case when (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'page_views'
                      and column_name in ('source', 'device')) = 2 then 'ready' else 'MISSING' end
+  union all
+  select 5, 'Special orders in one size or two',
+         case when position('v_sp.sizes' in pg_get_functiondef('public.place_order(text,text,text,text,text,text,jsonb,jsonb,text)'::regprocedure)) > 0
+              then 'ready' else 'MISSING' end
+  union all
+  select 6, 'How loud each sound plays',
+         case when (select count(*) from information_schema.columns where table_schema = 'public'
+                     and column_name in ('music_volume', 'intro_volume')
+                     and table_name in ('section_styles', 'products', 'special_products')) = 4 then 'ready' else 'MISSING' end
+  union all
+  select 7, 'Style of the home page message',
+         case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'settings'
+                     and column_name = 'home_note_style') then 'ready' else 'MISSING' end
+  union all
+  select 8, 'Phone notifications',
+         case when exists (select 1 from information_schema.columns where table_schema = 'public'
+                     and table_name = 'push_subscriptions' and column_name = 'order_codes')
+               and not has_table_privilege('anon', 'public.push_subscriptions', 'select') then 'ready' else 'MISSING' end
+  union all
+  select 100 + row_number() over (order by s.sort_order, s.created_at), s.name_ar,
+         case when s.kind = 'sticker' and s.sizes <> 'large' and s.sizes <> 'small'
+                then 'large sheet ' || s.price || ', small sheet ' || coalesce(s.price_small, s.price)
+              when s.sizes = 'both' then 'large ' || s.price || ', small ' || coalesce(s.price_small, s.price)
+              else 'one size, ' || s.price end
+         || case when coalesce(s.waterproof_extra, 0) > 0 then ', waterproof + ' || s.waterproof_extra else '' end
+         || case when s.is_active then '' else ' (hidden)' end
+    from public.special_products s where not s.is_deleted
 ) t
 order by n;

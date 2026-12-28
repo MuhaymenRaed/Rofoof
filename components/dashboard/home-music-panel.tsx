@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { AudioField } from "@/components/dashboard/audio-field";
 import { Switch } from "@/components/ui/switch";
 import { Sound } from "@/components/icons";
 import { saveHomeMusicAction } from "@/lib/actions/sections";
-import { HOME_SECTION, emptySectionStyle, type HomeMusic } from "@/lib/sections";
+import { DEFAULT_VOLUME, HOME_SECTION, emptySectionStyle, type HomeMusic } from "@/lib/sections";
 import type { DictKey } from "@/lib/i18n";
 
 type Slot = "intro" | "music";
@@ -16,31 +16,37 @@ const SLOTS: { id: Slot; title: DictKey; hint: DictKey }[] = [
   { id: "music", title: "dash.music.long", hint: "dash.music.longHint" },
 ];
 
+/** A slider being dragged is saved once it has stopped for this long. */
+const SETTLE_MS = 700;
+
 /**
- * The home page's two tracks: a short one that greets the visitor as the site
- * opens, and a long one that carries on after it. Each saves by itself the
- * moment it changes — there is nothing here worth a second button.
+ * The shop's two tracks: a short one that greets the visitor as the site opens,
+ * and a long one that carries on after it, on every page. Each saves by itself
+ * the moment it changes — there is nothing here worth a second button.
  */
 export function HomeMusicPanel() {
   const { t, sectionStyles } = useCatalog();
   const router = useRouter();
   const saved = sectionStyles[HOME_SECTION] ?? emptySectionStyle(HOME_SECTION);
   const [music, setMusic] = useState<HomeMusic>({
-    intro: { url: saved.introUrl, title: saved.introTitle, active: saved.introActive },
-    music: { url: saved.musicUrl, title: saved.musicTitle, active: saved.musicActive },
+    intro: { url: saved.introUrl, title: saved.introTitle, active: saved.introActive, volume: saved.introVolume },
+    music: { url: saved.musicUrl, title: saved.musicTitle, active: saved.musicActive, volume: saved.musicVolume },
   });
   /** what the shop has, to go back to when a save fails */
   const [stored, setStored] = useState(music);
   const [failed, setFailed] = useState<DictKey | null>(null);
   const [done, setDone] = useState<Slot | null>(null);
   const [pending, startTransition] = useTransition();
+  const settle = useRef(0);
+  useEffect(() => () => window.clearTimeout(settle.current), []);
 
   function save(slot: Slot, next: HomeMusic) {
+    window.clearTimeout(settle.current);
     setFailed(null);
     setDone(null);
     setMusic(next);
     startTransition(async () => {
-      const res = await saveHomeMusicAction(next);
+      const res = await saveHomeMusicAction(next).catch(() => ({ ok: false, error: "network" }) as const);
       if (!res.ok) {
         setMusic(stored);
         setFailed(res.error === "migration_missing" ? "dash.migrationSections" : "dash.saveFailed");
@@ -92,10 +98,16 @@ export function HomeMusicPanel() {
               <AudioField
                 track={slot}
                 disabled={pending}
-                onTrack={(url) => save(id, change(url ? { url, active: true } : { url: "", title: "", active: false }))}
+                onTrack={(url) => save(id, change(url ? { url, active: true } : { url: "", title: "", active: false, volume: DEFAULT_VOLUME }))}
                 onTitle={(value) => setMusic(change({ title: value }))}
                 onTitleDone={() => {
                   if (slot.title !== stored[id].title) save(id, music);
+                }}
+                onVolume={(volume) => {
+                  const next = change({ volume });
+                  setMusic(next);
+                  window.clearTimeout(settle.current);
+                  settle.current = window.setTimeout(() => save(id, next), SETTLE_MS);
                 }}
               />
               {done === id && !pending && (

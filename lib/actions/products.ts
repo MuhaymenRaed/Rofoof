@@ -1,16 +1,16 @@
 "use server";
 
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/dal";
-import { TAGS } from "@/lib/data/tags";
-import { revalidateCatalog } from "@/lib/cache";
+import { refreshShop, revalidateCatalog } from "@/lib/cache";
 import { getInventory, type InventoryPage } from "@/lib/data/dashboard";
 import { getStockIndex, type StockFilter, type StockCounts } from "@/lib/data/stock";
 import { cardImageOf } from "@/lib/products";
 import { isR2Url } from "@/lib/r2";
+import { DEFAULT_VOLUME, MIN_VOLUME } from "@/lib/sections";
 import type { CategoryGroup, CategoryInfo, SubcategoryInfo } from "@/lib/products";
 
 const upsertProductSchema = z.object({
@@ -75,6 +75,7 @@ const upsertProductSchema = z.object({
     .object({
       url: z.string().max(500).refine((u) => u === "" || isR2Url(u), "not_our_media"),
       title: z.string().trim().max(120),
+      volume: z.number().int().min(MIN_VOLUME).max(100),
     })
     .optional(),
   color: z
@@ -343,9 +344,18 @@ export async function upsertProductAction(
   let warning: UpsertProductResult["warning"];
   let extra: Record<string, unknown> = {
     ...(printImages ? { print_images: printImages } : {}),
-    ...(p.music ? { music_url: p.music.url, music_title: p.music.url ? p.music.title : "" } : {}),
+    ...(p.music
+      ? { music_url: p.music.url, music_title: p.music.url ? p.music.title : "", music_volume: p.music.volume }
+      : {}),
   };
   let { error } = await save(extra);
+  // How loud it plays is newer than the music itself. Lost, it plays at the
+  // usual strength, so the admin only has to hear about one they chose.
+  if ("music_volume" in extra && isMissingColumn(error, /music_volume/)) {
+    if (p.music?.url && p.music.volume !== DEFAULT_VOLUME) warning = "music_missing";
+    delete extra.music_volume;
+    ({ error } = await save(extra));
+  }
   // Each came with an SQL file of its own, so either can be the missing one.
   if ("music_url" in extra && isMissingColumn(error, /music_(url|title)/)) {
     if (p.music?.url) warning = "music_missing";
@@ -442,7 +452,7 @@ export async function upsertProductAction(
     .eq("id", p.id);
   if (coverErr) return { ok: false, error: coverErr.message };
 
-  revalidateCatalog();
+  await revalidateCatalog();
   return { ok: true, warning };
 }
 
@@ -483,7 +493,7 @@ export async function deleteProductAction(id: string): Promise<{ ok: boolean; er
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
 
-  revalidateCatalog();
+  await revalidateCatalog();
   return { ok: true };
 }
 
@@ -496,7 +506,7 @@ export async function setProductActiveAction(
   const { error } = await supabase.from("products").update({ is_active: active }).eq("id", id);
   if (error) return { ok: false, error: error.message };
 
-  revalidateCatalog();
+  await revalidateCatalog();
   return { ok: true };
 }
 
@@ -575,7 +585,7 @@ export async function setCategoryGroupAction(
     .eq("code", code.trim());
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.categories, "max");
+  await refreshShop("categories");
   revalidatePath("/");
   revalidatePath("/store");
   return { ok: true };
@@ -613,7 +623,7 @@ export async function createCategoryAction(input: {
   // must land where the admin put it, not where defaultCategoryGroup() guesses.
   await writeCategoryGroup(c.code, parsed.data.group);
 
-  revalidateTag(TAGS.categories, "max");
+  await refreshShop("categories");
   revalidatePath("/");
   revalidatePath("/store");
 
@@ -670,7 +680,7 @@ export async function createSubcategoryAction(input: {
   });
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.categories, "max");
+  await refreshShop("categories");
   revalidatePath("/store");
   revalidatePath("/dashboard/inventory");
   return { ok: true, subcategory: { code, categoryCode, nameAr, nameEn } };
@@ -688,7 +698,7 @@ export async function deleteSubcategoryAction(
     .eq("code", code);
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.categories, "max");
+  await refreshShop("categories");
   revalidatePath("/store");
   revalidatePath("/dashboard/inventory");
   return { ok: true };
@@ -710,7 +720,7 @@ export async function deleteCategoryAction(
     .eq("code", code);
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.categories, "max");
+  await refreshShop("categories");
   revalidatePath("/");
   revalidatePath("/store");
   return { ok: true };
@@ -746,7 +756,7 @@ export async function createFandomAction(input: {
   });
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.fandoms, "max");
+  await refreshShop("fandoms");
   revalidatePath("/store");
 
   const f = data as { code: string; name_ar: string; name_en: string };
@@ -765,7 +775,7 @@ export async function deleteFandomAction(
     .eq("code", code);
   if (error) return { ok: false, error: error.message };
 
-  revalidateTag(TAGS.fandoms, "max");
+  await refreshShop("fandoms");
   revalidatePath("/store");
   return { ok: true };
 }

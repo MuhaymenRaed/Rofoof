@@ -46,12 +46,14 @@ export const PRODUCT_SELECT_LEGACY = productSelect(ITEM_COLUMNS);
  * else. Whole rows also carry the print masters, the restock notes and the
  * bookkeeping dates, a third of every read that no shopper's page uses.
  */
-const PUBLIC_SELECT = productSelect(
-  `${ITEM_COLUMNS}, stock`,
+const PUBLIC_COLUMNS =
   "id, name_ar, name_en, sub_ar, sub_en, price, emoji, images, image_url, music_url, music_title, " +
-    "color, category_code, badge, waterproof, waterproof_surcharge, allow_custom_image, kind, " +
-    "sold_out, is_active, stock, discount_percent, discount_fixed, volume_priced, is_featured, " +
-    "sort_order, created_at, description_ar, description_en, tags",
+  "color, category_code, badge, waterproof, waterproof_surcharge, allow_custom_image, kind, " +
+  "sold_out, is_active, stock, discount_percent, discount_fixed, volume_priced, is_featured, " +
+  "sort_order, created_at, description_ar, description_en, tags";
+/** Newest first: the strength of a product's music came with docs/00-RUN-THIS.sql. */
+const PUBLIC_SELECTS = [`${PUBLIC_COLUMNS}, music_volume`, PUBLIC_COLUMNS].map((columns) =>
+  productSelect(`${ITEM_COLUMNS}, stock`, columns),
 );
 
 /** PostgREST's undefined_column, i.e. "the migration hasn't been run yet". */
@@ -77,8 +79,11 @@ export async function selectProducts<T>(
 /** The same for the public catalogue. A database that lacks one of the columns
  *  it names gives whole rows instead. */
 export const selectPublicProducts: typeof selectProducts = async (run) => {
-  const lean = await run(PUBLIC_SELECT);
-  return isMissingColumn(lean.error) ? selectProducts(run) : lean;
+  for (const select of PUBLIC_SELECTS) {
+    const lean = await run(select);
+    if (!isMissingColumn(lean.error)) return lean;
+  }
+  return selectProducts(run);
 };
 
 /** A products row joined with its fandom/category codes, items and tiers. */
@@ -143,7 +148,13 @@ export function mapProduct(row: ProductRowWithFandoms): Product {
     // every print control in the dashboard simply has nothing to show yet.
     printImages: row.print_images ?? [],
     // Only where there is one: this list is on every page, for every shopper.
-    ...(row.music_url ? { musicUrl: row.music_url, ...(row.music_title ? { musicTitle: row.music_title } : {}) } : {}),
+    ...(row.music_url
+      ? {
+          musicUrl: row.music_url,
+          ...(row.music_title ? { musicTitle: row.music_title } : {}),
+          ...(row.music_volume ? { musicVolume: row.music_volume } : {}),
+        }
+      : {}),
     color: row.color,
     category: (categories[0] ?? row.category_code) as Category,
     categories,
