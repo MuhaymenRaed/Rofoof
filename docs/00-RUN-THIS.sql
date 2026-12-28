@@ -1,5 +1,5 @@
 -- ============================================================================
---  ROFOOF: run this once
+--  ROFOOF: run this, even if you ran it before
 -- ============================================================================
 --  1. Open the rofoof project in Supabase, then SQL Editor, then New query.
 --  2. Paste this whole file and press Run.
@@ -8,8 +8,9 @@
 --  Safe to run again. If anything goes wrong, nothing is changed.
 --
 --  WHAT IT ADDS
---    - Special orders: a price per sticker if you want one, separate prices for
---      large and small medals, and every request kept together in an order.
+--    - Special orders: brooches in a large and a small size, each with its own
+--      price, and medals in one size. A price per sticker if you want one, and
+--      every request kept together in an order.
 --    - 12 special-order cards made from photos already in your shop, so the page
 --      shows real products. Only added if you have none. Change their names,
 --      photos and prices, hide them or delete them from the dashboard.
@@ -143,8 +144,8 @@ declare
             v_all_custom_images := v_all_custom_images || v_sp_urls;
           end loop;
         else
-          -- brooch / poster / medal, priced per piece. Medals become one line per
-          -- size, because each size has its own price.
+          -- brooch / medal / poster, priced per piece. Brooches come in two sizes
+          -- and become one line per size, because each size has its own price.
           if jsonb_typeof(coalesce(v_cust->'designs', 'null'::jsonb)) <> 'array'
              or jsonb_array_length(v_cust->'designs') not between 1 and 100 then
             raise exception 'special_designs';
@@ -157,34 +158,47 @@ declare
               raise exception 'invalid_image_url';
             end if;
             if v_sp_copies not between 1 and 100 then raise exception 'special_copies'; end if;
-            if v_sp.kind = 'medal' and coalesce(v_sp_design->>'size', '') not in ('large', 'small') then
+            if coalesce(v_sp_design->>'size', 'large') not in ('large', 'small') then
               raise exception 'special_size';
             end if;
             v_sp_count := v_sp_count + v_sp_copies;
           end loop;
           if v_sp_count > 500 then raise exception 'special_copies'; end if;
 
+          -- A size means nothing on a medal or a poster, so it is dropped. The one
+          -- exception is a medal that still has a small price, from when medals came
+          -- in two sizes: a page that offers it must be charged what it shows.
+          if v_sp.kind <> 'brooch' and not (v_sp.kind = 'medal' and v_sp.price_small is not null) then
+            v_cust := jsonb_set(v_cust, '{designs}', (
+              select jsonb_agg(x.d - 'size' order by x.n)
+                from jsonb_array_elements(v_cust->'designs') with ordinality as x(d, n)));
+          end if;
+
           v_sp_i := 0;
-          select case when v_sp.kind = 'medal' then count(distinct x.d->>'size') else 1 end into v_sp_n
+          select count(distinct coalesce(x.d->>'size', 'one')) into v_sp_n
             from jsonb_array_elements(v_cust->'designs') as x(d);
-          foreach v_sp_size in array
-            case when v_sp.kind = 'medal' then array['large', 'small'] else array['one'] end
-          loop
+          -- 'one' is a piece without a size, sold at the large price: every medal
+          -- and poster, and a brooch from a basket filled before it had sizes.
+          foreach v_sp_size in array array['large', 'small', 'one'] loop
             select coalesce(sum(coalesce(nullif(x.d->>'copies', '')::int, 1)), 0),
                    array_agg(x.d->>'url' order by x.n), jsonb_agg(x.d order by x.n)
               into v_sp_count, v_sp_urls, v_sp_sheet
               from jsonb_array_elements(v_cust->'designs') with ordinality as x(d, n)
-             where v_sp_size = 'one' or x.d->>'size' = v_sp_size;
+             where coalesce(x.d->>'size', 'one') = v_sp_size;
             continue when v_sp_count = 0;
             v_sp_i := v_sp_i + 1;
             v_sp_unit := case when v_sp_size = 'small' then coalesce(v_sp.price_small, v_sp.price)
                               else v_sp.price end + v_sp_extra;
+            v_sp_label := case v_sp_size
+              when 'large' then case v_sp.kind when 'brooch' then ' — كبير' else ' — كبيرة' end
+              when 'small' then case v_sp.kind when 'brooch' then ' — صغير' else ' — صغيرة' end
+              else '' end;
             insert into public.order_items
               (order_id, product_id, name_ar_snapshot, name_en_snapshot,
                unit_price, qty, waterproof, note, manual_total, custom_kind, custom_images, custom_spec)
             values
               (v_order_id, null,
-               v_sp.name_ar || case v_sp_size when 'large' then ' — كبيرة' when 'small' then ' — صغيرة' else '' end,
+               v_sp.name_ar || v_sp_label,
                coalesce(nullif(v_sp.name_en, ''), v_sp.name_ar)
                  || case v_sp_size when 'large' then ' — Large' when 'small' then ' — Small' else '' end,
                v_sp_unit, v_sp_count, v_cwaterproof,
@@ -218,6 +232,25 @@ begin
   execute v_src;
 end
 $mig$;
+
+-- The kinds checkout prices by size. The dashboard asks before it saves a small
+-- price for a brooch, so a price is never shown that checkout wouldn't charge.
+create or replace function public.special_sizes()
+returns text[]
+language sql
+immutable
+set search_path = public
+as $fn$ select array['sticker', 'brooch'] $fn$;
+
+revoke all on function public.special_sizes() from public, anon;
+grant execute on function public.special_sizes() to authenticated, service_role;
+
+-- The sample medals said "choose its size". A text you have edited stays as you
+-- wrote it.
+update public.special_products set description_ar = 'ميدالية مفاتيح نصنعها من الصورة التي ترسلها.'
+ where kind = 'medal' and description_ar = 'ميدالية مفاتيح نصنعها من الصورة التي ترسلها. اختر حجمها: كبيرة أو صغيرة.';
+update public.special_products set description_en = 'A keyring made from the picture you send.'
+ where kind = 'medal' and description_en = 'A keyring made from the picture you send. Choose its size: large or small.';
 
 -- 3. Visits ---------------------------------------------------------------------
 --    Anyone may add a visit; nobody but the dashboard can read them.
@@ -377,13 +410,13 @@ begin
       case c.kind
         when 'sticker' then 'أرسل صورك ونرتبها ستكرات على الورقة. الورقة الكبيرة تسع 30 ستكر، والصغيرة 15.'
         when 'brooch'  then 'بروش دائري بدبوس من الخلف، نطبع عليه الصورة التي ترسلها.'
-        when 'medal'   then 'ميدالية مفاتيح نصنعها من الصورة التي ترسلها. اختر حجمها: كبيرة أو صغيرة.'
+        when 'medal'   then 'ميدالية مفاتيح نصنعها من الصورة التي ترسلها.'
         else                'أرسل صورتك ونطبعها بوستر.'
       end,
       case c.kind
         when 'sticker' then 'Send your pictures and we lay them out as stickers on the sheet. A large sheet holds 30, a small one 15.'
         when 'brooch'  then 'A round brooch with a pin on the back, printed with the picture you send.'
-        when 'medal'   then 'A keyring made from the picture you send. Choose its size: large or small.'
+        when 'medal'   then 'A keyring made from the picture you send.'
         else                'Send your picture and we print it as a poster.'
       end,
       v_photos, c.themes,
@@ -407,14 +440,14 @@ declare
   v_ids  uuid[] := array[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
   v_order uuid;
   v_got  text;
-  v_want text := '5000+100*20+3000+100*5 | 2*2500+1*1800 | 3*1000 | 2*4000';
+  v_want text := '10500,3700,7500,8000 on 7';
   v_rep  jsonb;
 begin
   begin
     insert into public.special_products (id, kind, name_ar, price, price_small, price_per_sticker) values
       (v_ids[1], 'sticker', 'probe', 5000, 3000, 100),
-      (v_ids[2], 'medal',   'probe', 2500, 1800, 0),
-      (v_ids[3], 'brooch',  'probe', 1000, null, 0),
+      (v_ids[2], 'brooch',  'probe', 1000, 700, 0),
+      (v_ids[3], 'medal',   'probe', 2500, null, 0),
       (v_ids[4], 'poster',  'probe', 4000, null, 0);
 
     perform public.place_order(
@@ -425,18 +458,22 @@ begin
           jsonb_build_object('size', 'small', 'designs', jsonb_build_array(jsonb_build_object('url', v_url, 'copies', 5))))),
         jsonb_build_object('type', 'special', 'special_id', v_ids[2], 'designs', jsonb_build_array(
           jsonb_build_object('url', v_url, 'copies', 1, 'size', 'small'),
-          jsonb_build_object('url', v_url, 'copies', 2, 'size', 'large'))),
+          jsonb_build_object('url', v_url, 'copies', 2, 'size', 'large'),
+          jsonb_build_object('url', v_url, 'copies', 1))),
         jsonb_build_object('type', 'special', 'special_id', v_ids[3], 'designs', jsonb_build_array(
-          jsonb_build_object('url', v_url, 'copies', 3))),
+          jsonb_build_object('url', v_url, 'copies', 2, 'size', 'large'),
+          jsonb_build_object('url', v_url, 'copies', 1))),
         jsonb_build_object('type', 'special', 'special_id', v_ids[4], 'designs', jsonb_build_array(
           jsonb_build_object('url', v_url, 'copies', 2)))));
 
     select i.order_id into v_order from public.order_items i
      where i.custom_spec->>'special_id' = v_ids[3]::text;
+    -- A sheet of 20 at 5000 + 100 each and one of 5 at 3000 + 100 each; brooches:
+    -- 2 large, 1 small, 1 without a size; 3 medals; 2 posters.
     select string_agg(s.total::text, ',' order by s.request) || ' on ' || sum(s.lines)::text into v_got
       from (select (i.custom_spec->>'request')::int as request, sum(i.unit_price * i.qty) as total, count(*) as lines
               from public.order_items i where i.order_id = v_order group by 1) s;
-    if v_got is distinct from '10500,6800,3000,8000 on 6' then
+    if v_got is distinct from v_want then
       raise exception 'The price check failed: got %, expected %. Nothing was changed.', v_got, v_want;
     end if;
 
@@ -456,8 +493,9 @@ commit;
 -- What you should see: every line "ready", then your special-order cards with
 -- their prices.
 select part, status from (
-  select 1 as grp, 1 as n, 'Special orders: price per sticker, large and small medals' as part,
+  select 1 as grp, 1 as n, 'Special orders: large and small brooches, price per sticker' as part,
          case when position('v_sp.price_per_sticker' in pg_get_functiondef('public.place_order(text,text,text,text,text,text,jsonb,jsonb,text)'::regprocedure)) > 0
+               and to_regprocedure('public.special_sizes()') is not null
               then 'ready' else 'MISSING' end as status
   union all
   select 1, 2, 'Section pictures and the opening sound',
@@ -477,7 +515,7 @@ select part, status from (
          case s.kind
            when 'sticker' then 'large sheet ' || s.price || ', small sheet ' || coalesce(s.price_small, s.price)
                                || case when s.price_per_sticker > 0 then ', + ' || s.price_per_sticker || ' per sticker' else '' end
-           when 'medal'   then 'large ' || s.price || ', small ' || coalesce(s.price_small, s.price)
+           when 'brooch'  then 'large ' || s.price || ', small ' || coalesce(s.price_small, s.price)
            else s.price::text
          end
          || case when coalesce(s.waterproof_extra, 0) > 0 then ', waterproof + ' || s.waterproof_extra else '' end
