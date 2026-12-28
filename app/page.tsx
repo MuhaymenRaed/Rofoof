@@ -23,8 +23,8 @@ import type { Product } from "@/lib/products";
  */
 const RAIL_SIZE = 4;
 
-// ISR: storefront regenerates every 5 min, and instantly on admin edits
-// (revalidateTag("products")) or when an order is placed (revalidateTag("sales")).
+// Rendered for each request. The catalogue is a shared copy that follows every
+// change at once; the counts behind "most ordered" may be an hour old.
 
 export default async function HomePage() {
   const [products, sold, featuredGroups, siteSettings, categories] = await Promise.all([

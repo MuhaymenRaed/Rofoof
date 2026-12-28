@@ -23,17 +23,19 @@ import {
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR, MANUAL_ORDER_COLOR } from "@/lib/products";
 import {
+  addToSheet,
   fillSheet,
+  hasSizes,
   KIND_KEY,
   LEGACY_MIN_STICKERS,
   MAX_COPIES,
   MAX_DESIGNS,
   MAX_SHEETS,
-  MEDAL_SIZE_KEY,
   piecePrice,
   SHEET,
   sheetIssue,
   sheetPrice,
+  sizeKey,
   sumCopies,
   TITLE_KEY,
   type PieceSize,
@@ -62,8 +64,6 @@ interface Placed {
 interface Sheet {
   id: string;
   size: PieceSize;
-  /** kept full automatically until the customer sets a count by hand */
-  auto: boolean;
   designs: Placed[];
 }
 interface Piece extends Placed {
@@ -162,9 +162,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   const canWaterproof =
     product.waterproofExtra !== null && (!legacy || siteSettings.waterproofCustomActive);
 
-  const [sheets, setSheets] = useState<Sheet[]>(() => [
-    { id: uid(), size: "large", auto: true, designs: [] },
-  ]);
+  const [sheets, setSheets] = useState<Sheet[]>(() => [{ id: uid(), size: "large", designs: [] }]);
   const [active, setActive] = useState(0);
   const [pieces, setPieces] = useState<Piece[]>([]);
   const [pieceSize, setPieceSize] = useState<PieceSize>("large");
@@ -175,6 +173,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   const [error, setError] = useState<string | null>(null);
   const [closeArmed, setCloseArmed] = useState(false);
   const builderRef = useRef<HTMLDivElement>(null);
+  const countRef = useRef<HTMLDivElement>(null);
   /** admin: name the whole request's price instead of working it out */
   const [manualOn, setManualOn] = useState(false);
   const [manualPrice, setManualPrice] = useState("");
@@ -214,8 +213,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
 
   /* -------------------------------- editing -------------------------------- */
 
-  const refill = (s: Sheet): Sheet => (s.auto ? { ...s, designs: fillSheet(s.designs, s.size) } : s);
-
+  /** Each new picture takes one place; more copies are the customer's to add. */
   async function addToSheets(files: File[]) {
     const ids = await art.add(files, MAX_DESIGNS - art.arts.length);
     if (ids.length === 0) return;
@@ -231,12 +229,13 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
         const room = SHEET[sheet.size].capacity - sheet.designs.length;
         const take = queue.splice(0, Math.max(0, room));
         if (take.length > 0) {
-          next[at] = refill({ ...sheet, designs: [...sheet.designs, ...take.map((id) => ({ art: id, copies: 1 }))] });
+          const added = take.map((id) => ({ art: id, copies: 1 }));
+          next[at] = { ...sheet, designs: addToSheet(sheet.designs, added, sheet.size) };
         }
         if (queue.length === 0) break;
         if (at + 1 < next.length) at += 1;
         else if (next.length < MAX_SHEETS) {
-          next.push({ id: uid(), size: sheet.size, auto: true, designs: [] });
+          next.push({ id: uid(), size: sheet.size, designs: [] });
           at = next.length - 1;
         } else break;
       }
@@ -255,6 +254,12 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
     builderRef.current?.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
   }
 
+  /** Bring up the sheet that needs more, at the place where more is added. */
+  function showShort(s: Sheet) {
+    setActive(sheets.indexOf(s));
+    countRef.current?.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }
+
   /** Drop artwork nothing uses any more, so it isn't uploaded for nothing. */
   function releaseUnused(nextSheets: Sheet[], nextPieces: Piece[]) {
     const used = new Set([
@@ -271,11 +276,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
         (s, sh) => s + (sh.designs.length ? sheetPrice(product, sh.size, waterproof, sumCopies(sh.designs)) : 0),
         0,
       )
-    : pieces.reduce(
-        (s, p) =>
-          s + piecePrice(product, waterproof, product.kind === "medal" ? p.size : "large") * (legacy ? 1 : p.copies),
-        0,
-      );
+    : pieces.reduce((s, p) => s + piecePrice(product, waterproof, p.size) * (legacy ? 1 : p.copies), 0);
   // Offered only once auth has resolved, so it can't flash up for a customer.
   // An empty box is an admin who hasn't typed yet, not a price of zero.
   const canPriceManually = ready && isAdmin;
@@ -286,6 +287,8 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   /** Nothing to sell yet: the button at the foot asks for pictures first. */
   const empty = sticker ? readySheets.length === 0 : pieces.length === 0;
   const sheetsOk = readySheets.length > 0 && readySheets.every((s) => sheetIssue(s.size, sumCopies(s.designs)) === null);
+  /** The first sheet that can't be printed yet, for having too few on it. */
+  const short = readySheets.find((s) => sheetIssue(s.size, sumCopies(s.designs)) === "under");
   const legacyShort = legacy && product.kind === "sticker" ? Math.max(0, LEGACY_MIN_STICKERS - pieces.length) : 0;
   const canSend =
     !art.converting &&
@@ -352,7 +355,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
                 designs: pieces.map((p) => ({
                   url: url(p.art),
                   copies: p.copies,
-                  ...(product.kind === "medal" ? { size: p.size } : {}),
+                  ...(hasSizes(product.kind) ? { size: p.size } : {}),
                 })),
               }),
         });
@@ -439,6 +442,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
                 waterproof={waterproof}
                 sheets={sheets}
                 active={Math.min(active, sheets.length - 1)}
+                countRef={countRef}
                 onActive={setActive}
                 previewOf={art.previewOf}
                 converting={art.converting}
@@ -586,6 +590,11 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
                 <Plus size={17} />
                 {t("custom.addImages")}
               </PickButton>
+            ) : short && !art.converting ? (
+              // Says what is missing and goes there, instead of a dead button.
+              <button type="button" onClick={() => showShort(short)} className={FOOTER_BUTTON}>
+                {t("special.addMore").replace("{n}", String(SHEET[short.size].min - sumCopies(short.designs)))}
+              </button>
             ) : (
               <button type="button" onClick={submit} disabled={!canSend} className={FOOTER_BUTTON}>
                 {progress ? (
@@ -737,11 +746,15 @@ function SizeToggle<T extends string>({
 
 /* --------------------------------- Stickers -------------------------------- */
 
+/** A sheet that isn't finished yet is not a mistake; one that overflows is. */
+const ISSUE_TEXT = { under: "text-amber-700 dark:text-amber-400", over: "text-red-500" };
+
 function StickerBuilder({
   product,
   waterproof,
   sheets,
   active,
+  countRef,
   onActive,
   onChange,
   onFiles,
@@ -752,6 +765,8 @@ function StickerBuilder({
   waterproof: boolean;
   sheets: Sheet[];
   active: number;
+  /** where the sheet's count is, for the window to scroll to */
+  countRef: React.RefObject<HTMLDivElement | null>;
   onActive: (i: number) => void;
   onChange: (next: Sheet[]) => void;
   onFiles: (files: File[]) => void;
@@ -764,26 +779,23 @@ function StickerBuilder({
   const count = sumCopies(sheet.designs);
   const issue = sheet.designs.length > 0 ? sheetIssue(sheet.size, count) : null;
   const perSticker = product.pricePerSticker;
-  /** What this sheet would hold at a size, which its price may depend on. */
-  const countAt = (size: PieceSize) => {
-    const { capacity } = SHEET[size];
-    if (sheet.designs.length === 0 || (sheet.auto && size !== sheet.size)) return capacity;
-    return Math.min(count, capacity);
-  };
+  /** What this sheet would hold at a size, which its price may depend on: an
+   *  empty one is priced as if it were full. */
+  const countAt = (size: PieceSize) => Math.min(count || Infinity, SHEET[size].capacity);
 
   const update = (patch: Partial<Sheet>) =>
     onChange(sheets.map((s, i) => (i === active ? { ...s, ...patch } : s)));
 
   const setSize = (size: PieceSize) => {
-    const designs = sheet.designs.slice(0, SHEET[size].capacity);
-    update({ size, designs: sheet.auto ? fillSheet(designs, size) : designs });
+    const { capacity } = SHEET[size];
+    const designs = sheet.designs.slice(0, capacity);
+    // Too many for the smaller sheet: share its places out rather than leave
+    // the customer to count them off.
+    update({ size, designs: sumCopies(designs) > capacity ? fillSheet(designs, size) : designs });
   };
   const setCopies = (i: number, copies: number) =>
-    update({ auto: false, designs: sheet.designs.map((d, j) => (j === i ? { ...d, copies } : d)) });
-  const removeDesign = (i: number) => {
-    const designs = sheet.designs.filter((_, j) => j !== i);
-    update({ designs: sheet.auto ? fillSheet(designs, sheet.size) : designs });
-  };
+    update({ designs: sheet.designs.map((d, j) => (j === i ? { ...d, copies } : d)) });
+  const removeDesign = (i: number) => update({ designs: sheet.designs.filter((_, j) => j !== i) });
 
   function addSheet(copyOf?: Sheet) {
     if (sheets.length >= MAX_SHEETS) return;
@@ -791,13 +803,13 @@ function StickerBuilder({
       ...sheets,
       copyOf
         ? { ...copyOf, id: uid(), designs: copyOf.designs.map((d) => ({ ...d })) }
-        : { id: uid(), size: sheet.size, auto: true, designs: [] },
+        : { id: uid(), size: sheet.size, designs: [] },
     ]);
     onActive(sheets.length);
   }
   function removeSheet(i: number) {
     if (sheets.length === 1) {
-      onChange([{ ...sheets[0], designs: [], auto: true }]);
+      onChange([{ ...sheets[0], designs: [] }]);
       return;
     }
     onChange(sheets.filter((_, j) => j !== i));
@@ -816,7 +828,7 @@ function StickerBuilder({
       <div className="no-scrollbar -mx-5 mt-2 flex items-stretch gap-2.5 overflow-x-auto px-5 py-1 sm:-mx-6 sm:px-6">
         {sheets.map((s, i) => {
           const n = sumCopies(s.designs);
-          const bad = s.designs.length > 0 && sheetIssue(s.size, n) !== null;
+          const bad = s.designs.length > 0 ? sheetIssue(s.size, n) : null;
           const on = i === active;
           return (
             <button
@@ -835,8 +847,8 @@ function StickerBuilder({
                 <span className={`block text-xs font-extrabold ${on ? "text-[var(--c)]" : "text-ink"}`}>
                   {t("special.sheet")} {i + 1}
                 </span>
-                <span className="mt-0.5 block text-[10px] font-semibold text-ink-3">{t(MEDAL_SIZE_KEY[s.size])}</span>
-                <span className={`block text-[10px] font-bold tabular-nums ${bad ? "text-red-500" : "text-ink-3"}`}>
+                <span className="mt-0.5 block text-[10px] font-semibold text-ink-3">{t(sizeKey("sticker", s.size))}</span>
+                <span className={`block text-[10px] font-bold tabular-nums ${bad ? ISSUE_TEXT[bad] : "text-ink-3"}`}>
                   {n}/{SHEET[s.size].capacity}
                 </span>
               </span>
@@ -897,16 +909,16 @@ function StickerBuilder({
           </div>
 
           {/* How full this sheet is */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-xs font-bold">
+          <div ref={countRef}>
+            <div className="mb-1.5 flex min-h-9 items-center justify-between gap-3 text-xs font-bold">
               <span className="tabular-nums text-ink">
                 {t("special.count").replace("{n}", String(count)).replace("{cap}", String(spec.capacity))}
               </span>
               {sheet.designs.length > 0 && count !== spec.capacity && (
                 <button
                   type="button"
-                  onClick={() => update({ auto: true, designs: fillSheet(sheet.designs, sheet.size) })}
-                  className="tap rounded-lg px-2 py-1 text-[11px] font-extrabold text-[var(--c)] transition hover:bg-[color-mix(in_srgb,var(--c)_10%,transparent)]"
+                  onClick={() => update({ designs: fillSheet(sheet.designs, sheet.size) })}
+                  className="tap rounded-xl border border-[color-mix(in_srgb,var(--c)_45%,transparent)] bg-[color-mix(in_srgb,var(--c)_8%,var(--surface))] px-3.5 py-2 text-[11px] font-extrabold text-[var(--c)] transition hover:border-[var(--c)]"
                 >
                   {t("special.fill")}
                 </button>
@@ -914,20 +926,17 @@ function StickerBuilder({
             </div>
             <div aria-hidden="true" className="relative h-2 overflow-hidden rounded-full bg-surface-3">
               <span
-                className={`absolute inset-0 origin-[left] rounded-full transition-transform duration-300 rtl:origin-[right] ${issue ? "bg-red-500" : "bg-[var(--c)]"}`}
+                className={`absolute inset-0 origin-[left] rounded-full transition-transform duration-300 rtl:origin-[right] ${issue === "over" ? "bg-red-500" : "bg-[var(--c)]"}`}
                 style={{ transform: `scaleX(${Math.min(1, count / spec.capacity)})` }}
               />
               {/* The minimum, marked on the track */}
               <span className="absolute inset-y-0 w-0.5 bg-ink/40" style={{ insetInlineStart: `${(spec.min / spec.capacity) * 100}%` }} />
             </div>
-            {issue === "under" && (
-              <p className="mt-1.5 text-[11px] font-bold text-red-500">
-                {t("special.under").replace("{n}", String(spec.min - count))}
-              </p>
-            )}
-            {issue === "over" && (
-              <p className="mt-1.5 text-[11px] font-bold text-red-500">
-                {t("special.over").replace("{cap}", String(spec.capacity)).replace("{n}", String(count - spec.capacity))}
+            {issue && (
+              <p className={`mt-1.5 text-[11px] font-bold ${ISSUE_TEXT[issue]}`}>
+                {issue === "under"
+                  ? t("special.under").replace("{n}", String(spec.min - count))
+                  : t("special.over").replace("{cap}", String(spec.capacity)).replace("{n}", String(count - spec.capacity))}
               </p>
             )}
           </div>
@@ -1016,10 +1025,10 @@ function PieceBuilder({
   const { t, lang } = useCatalog();
   const kind = product.kind;
   const legacy = !!product.legacy;
-  const medal = kind === "medal" && !legacy;
+  const sized = hasSizes(kind) && !legacy;
   const sizes = (["large", "small"] as const).map((s) => ({
     id: s,
-    label: t(MEDAL_SIZE_KEY[s]),
+    label: t(sizeKey(kind, s)),
     price: formatPrice(piecePrice(product, false, s), lang),
   }));
   const set = (i: number, patch: Partial<Piece>) =>
@@ -1029,9 +1038,9 @@ function PieceBuilder({
   // a new type on every render and remount every preview as the customer types.
   const mock = (p: Piece) =>
     kind === "brooch" ? (
-      <BroochPiece src={previewOf(p.art)} />
-    ) : medal ? (
-      <MedalPiece src={previewOf(p.art)} size={p.size} />
+      <BroochPiece src={previewOf(p.art)} size={p.size} />
+    ) : kind === "medal" ? (
+      <MedalPiece src={previewOf(p.art)} />
     ) : kind === "poster" ? (
       <PosterPiece src={previewOf(p.art)} />
     ) : (
@@ -1053,7 +1062,7 @@ function PieceBuilder({
     <div>
       <HintBox>{hint}</HintBox>
 
-      {medal && (
+      {sized && (
         <div className="mt-4">
           <p className="mb-2 text-xs font-bold text-ink-2">{t(pieces.length > 1 ? "special.sizeAll" : "special.size")}</p>
           <SizeToggle<PieceSize>
@@ -1064,7 +1073,7 @@ function PieceBuilder({
         </div>
       )}
       <div className="mt-4 flex items-baseline justify-between gap-3 text-xs font-bold text-ink-2">
-        {medal ? (
+        {sized ? (
           <p>{t("special.yourPieces")}</p>
         ) : (
           <p>
@@ -1096,7 +1105,7 @@ function PieceBuilder({
             {!legacy && (
               // At the foot of the card, so a row of different sizes lines up.
               <div className="mt-auto space-y-2 pt-3">
-                {medal && <SizeToggle<PieceSize> small value={p.size} onChange={(s) => set(i, { size: s })} options={sizes} />}
+                {sized && <SizeToggle<PieceSize> small value={p.size} onChange={(s) => set(i, { size: s })} options={sizes} />}
                 <div className="grid place-items-center">
                   <QtyStepper size="sm" value={p.copies} min={1} max={MAX_COPIES} onChange={(n) => set(i, { copies: n })} />
                 </div>

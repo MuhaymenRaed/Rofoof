@@ -13,7 +13,7 @@ import {
 } from "@/lib/data/special";
 import { TAGS } from "@/lib/data/tags";
 import { isR2Url } from "@/lib/r2";
-import { SPECIAL_KINDS, type SpecialProduct } from "@/lib/special";
+import { hasSizes, SPECIAL_KINDS, type SpecialProduct } from "@/lib/special";
 
 /**
  * The admin's side of special orders (docs/special-orders.sql). Every write
@@ -23,9 +23,13 @@ import { SPECIAL_KINDS, type SpecialProduct } from "@/lib/special";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
+/** PGRST202: PostgREST knows no function of that name. */
 const failure = (error: { code?: string; message: string }) => ({
   ok: false as const,
-  error: isMissingTable(error) || isMissingColumn(error, /price_per_sticker/) ? "migration_missing" : error.message,
+  error:
+    isMissingTable(error) || isMissingColumn(error, /price_per_sticker/) || error.code === "PGRST202"
+      ? "migration_missing"
+      : error.message,
 });
 
 function revalidateSpecial() {
@@ -73,8 +77,7 @@ export async function saveSpecialProductAction(
     samples: p.samples,
     category_codes: p.categoryCodes,
     price: p.price,
-    // Stickers and medals come in two sizes; the rest have one price.
-    price_small: p.kind === "sticker" || p.kind === "medal" ? p.priceSmall : null,
+    price_small: hasSizes(p.kind) ? p.priceSmall : null,
     waterproof_extra: p.waterproofExtra,
     is_active: p.active,
   };
@@ -94,6 +97,13 @@ export async function saveSpecialProductAction(
   };
 
   const supabase = await createSupabaseServerClient();
+  // A place_order() from before docs/00-RUN-THIS.sql sells every brooch at the
+  // large price. A small one of its own would be shown and never charged, so it
+  // is refused until checkout says it can price by size.
+  if (p.kind === "brooch" && p.priceSmall !== null && p.priceSmall !== p.price) {
+    const { error } = await supabase.rpc("special_sizes");
+    if (error) return failure(error);
+  }
   if (p.id) {
     const id = p.id;
     // The kind never changes: baskets and past orders were built on it.

@@ -8,14 +8,19 @@ import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 
  */
 
 export interface ChartPoint {
-  /** under the axis, and at the head of the readout */
+  /** under the axis */
   label: string;
+  /** at the head of the readout, when the label alone doesn't say it all */
+  title?: string;
   value: number;
   /** the rest of this point's numbers, for the readout */
   more?: { name: string; value: number }[];
 }
 
 const count = (n: number) => n.toLocaleString("en-US");
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+/** Where there is no room for "1,250,000". The readout has it in full. */
+const short = (n: number) => (n < 10_000 ? count(n) : compact.format(n));
 
 /** The top of the axis: a round number whose half is round too. */
 function axisTop(max: number): number {
@@ -33,17 +38,16 @@ export function Plot({
   points,
   form,
   name,
-  every,
 }: {
   points: ChartPoint[];
   form: "line" | "columns";
   /** what is being counted: "Visitors" */
   name: string;
-  /** write every nth label under the axis */
-  every: number;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const n = points.length;
+  // As many labels as fit under the axis on a phone.
+  const every = Math.ceil(n / 8);
   const max = Math.max(0, ...points.map((p) => p.value));
   const top = axisTop(max);
   const peak = max > 0 ? points.findIndex((p) => p.value === max) : -1;
@@ -62,14 +66,15 @@ export function Plot({
   };
 
   const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(2)} ${y(p.value).toFixed(2)}`).join("");
-  const shown = active === null ? null : points[active];
+  // The points can change under a readout left open.
+  const shown = active === null ? undefined : points[active];
 
   return (
     <div dir="ltr" className="flex gap-2 pt-5">
       <div aria-hidden="true" className="relative h-40 w-8 shrink-0 text-[10px] tabular-nums text-ink-2">
         {[top, top / 2, 0].map((v, i) => (
           <span key={i} className="absolute end-0 -translate-y-1/2" style={{ top: `${i * 50}%` }}>
-            {count(v)}
+            {short(v)}
           </span>
         ))}
       </div>
@@ -104,22 +109,22 @@ export function Plot({
             </span>
           )}
 
-          {peak >= 0 && active === null && (
+          {peak >= 0 && !shown && (
             <span
               aria-hidden="true"
               className="absolute -translate-x-1/2 -translate-y-full pb-1 text-[11px] font-extrabold tabular-nums text-ink"
               style={{ left: `clamp(1rem, ${x(peak)}%, calc(100% - 1rem))`, top: `${y(max)}%` }}
             >
-              {count(max)}
+              {short(max)}
             </span>
           )}
-          {form === "line" && (active ?? n - 1) >= 0 && n > 0 && (
+          {form === "line" && n > 0 && (
             <>
-              {active !== null && <span aria-hidden="true" className="absolute inset-y-0 w-px bg-ink-3" style={{ left: `${x(active)}%` }} />}
+              {shown && <span aria-hidden="true" className="absolute inset-y-0 w-px bg-ink-3" style={{ left: `${x(active!)}%` }} />}
               <span
                 aria-hidden="true"
                 className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--chart-1)] ring-2 ring-surface"
-                style={{ left: `${x(active ?? n - 1)}%`, top: `${y(points[active ?? n - 1].value)}%` }}
+                style={{ left: `${x(shown ? active! : n - 1)}%`, top: `${y((shown ?? points[n - 1]).value)}%` }}
               />
             </>
           )}
@@ -129,7 +134,7 @@ export function Plot({
               className="pointer-events-none absolute bottom-full z-10 mb-1 min-w-28 -translate-x-1/2 rounded-xl border border-line bg-surface px-3 py-2 text-center text-[11px] shadow-lg"
               style={{ left: `clamp(3.5rem, ${x(active!)}%, calc(100% - 3.5rem))` }}
             >
-              <p className="font-semibold text-ink-2">{shown.label}</p>
+              <p className="font-semibold text-ink-2">{shown.title ?? shown.label}</p>
               <p dir="auto" className="mt-0.5 whitespace-nowrap text-ink-2">
                 <b className="text-sm text-ink">{count(shown.value)}</b> {name}
               </p>
@@ -155,20 +160,31 @@ export function Plot({
   );
 }
 
+export interface BarRow {
+  key: string;
+  name: ReactNode;
+  value: number;
+  /** a second number, in words, at the end of the line */
+  note?: string;
+}
+
 /** Named amounts, longest first: a bar for each, its number at the tip. */
 export function BarList({
   rows,
   max,
 }: {
-  rows: { key: string; name: ReactNode; value: number; title?: string }[];
+  rows: BarRow[];
   /** the value a full bar stands for */
   max: number;
 }) {
   return (
     <ul className="space-y-3">
       {rows.map((r) => (
-        <li key={r.key} title={r.title}>
-          <span className="block truncate text-[12px] font-semibold text-ink">{r.name}</span>
+        <li key={r.key}>
+          <span className="flex items-baseline justify-between gap-3 text-[12px]">
+            <span className="min-w-0 truncate font-semibold text-ink">{r.name}</span>
+            {r.note && <span className="shrink-0 text-[11px] tabular-nums text-ink-2">{r.note}</span>}
+          </span>
           <span className="mt-1 flex items-center gap-2">
             <span aria-hidden="true" className="h-2.5 rounded-e-[4px] bg-[var(--chart-1)]" style={{ width: `${Math.max(1, (r.value / Math.max(1, max)) * 82)}%` }} />
             <span className="text-[11px] font-extrabold tabular-nums text-ink-2">{count(r.value)}</span>

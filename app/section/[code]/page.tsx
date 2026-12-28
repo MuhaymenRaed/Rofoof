@@ -2,8 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SectionView } from "@/components/sections/section-view";
-import { getCategories, getPopularityRanking } from "@/lib/data/catalog";
-import { getSectionStyles } from "@/lib/data/sections";
+import { getCategories, getPopularityRanking, getSectionStyles } from "@/lib/data/catalog";
 import StoreLoading from "../../store/loading";
 
 type Props = { params: Promise<{ code: string }> };

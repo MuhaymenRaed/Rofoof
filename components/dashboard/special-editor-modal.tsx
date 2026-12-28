@@ -11,7 +11,7 @@ import { saveSpecialProductAction } from "@/lib/actions/special";
 import { toAsciiDigits } from "@/lib/contact";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
 import { formatPrice } from "@/lib/format";
-import { KIND_KEY, SHEET, sheetPrice, SPECIAL_KINDS, type SpecialKind, type SpecialProduct } from "@/lib/special";
+import { hasSizes, KIND_KEY, SHEET, sheetPrice, SPECIAL_KINDS, type SpecialKind, type SpecialProduct } from "@/lib/special";
 import { uploadDisplayImage } from "@/lib/upload-image";
 import type { DictKey } from "@/lib/i18n";
 
@@ -20,8 +20,8 @@ const MAX_SAMPLES = 12;
 /** The price field's name follows what the price is for. */
 const PRICE_KEY: Record<SpecialKind, DictKey> = {
   sticker: "dash.special.priceLarge",
-  brooch: "dash.special.pricePiece",
-  medal: "dash.special.priceMedal",
+  brooch: "dash.special.priceBrooch",
+  medal: "dash.special.pricePiece",
   poster: "dash.special.priceImage",
 };
 
@@ -102,7 +102,7 @@ export function SpecialEditorModal({
   };
 
   // Every price the customer can be charged, as it will be saved.
-  const sized = kind === "sticker" || kind === "medal";
+  const sized = hasSizes(kind);
   const prices = {
     price: toPrice(price) ?? 0,
     priceSmall: sized ? toPrice(priceSmall) : null,
@@ -243,7 +243,7 @@ export function SpecialEditorModal({
               <PriceField label={t(PRICE_KEY[kind])} value={price} onChange={change(setPrice)} />
               {sized && (
                 <PriceField
-                  label={t(kind === "sticker" ? "dash.special.priceSmall" : "dash.special.priceMedalSmall")}
+                  label={t(kind === "sticker" ? "dash.special.priceSmall" : "dash.special.priceBroochSmall")}
                   value={priceSmall}
                   placeholder={price}
                   onChange={change(setPriceSmall)}

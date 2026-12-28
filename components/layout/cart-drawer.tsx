@@ -23,6 +23,7 @@ import { GuestBenefitsCard } from "@/components/checkout/guest-benefits-card";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { ExpandableNote } from "@/components/ui/expandable-note";
 import { SpecialCartRow } from "@/components/special/special-cart-row";
+import { checkoutDesigns } from "@/lib/special";
 import { formatPrice } from "@/lib/format";
 import {
   cartDiscountFor,
@@ -411,7 +412,7 @@ export function CartDrawer() {
           specialId: l.specialId,
           waterproof: l.waterproof,
           note: l.note,
-          ...(l.sheets ? { sheets: l.sheets } : { designs: l.designs ?? [] }),
+          ...(l.sheets ? { sheets: l.sheets } : { designs: checkoutDesigns(l) }),
           manualTotal: l.manualTotal ?? null,
         })),
       });
@@ -461,8 +462,8 @@ export function CartDrawer() {
           : false;
         if (!dropped) setError(true);
       }
-      // A sheet with too few stickers, a medal with no size. The window
-      // prevents both, so this is an old basket; the customer can fix it.
+      // A sheet with too few stickers, say. The window prevents that, so this
+      // is an old basket; the customer can fix it.
       else if (res.error === "special_invalid") setSpecialError(true);
       // Admin-only paths: the hand-priced line was refused. Each of these has a
       // specific remedy, so neither is worth flattening into "try again".

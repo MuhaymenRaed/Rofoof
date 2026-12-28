@@ -19,9 +19,9 @@ import {
   getVolumeTiers,
   getSiteSettings,
   getFeaturedGroups,
+  getSpecialProducts,
+  getSectionStyles,
 } from "@/lib/data/catalog";
-import { getSpecialProducts } from "@/lib/data/special";
-import { getSectionStyles } from "@/lib/data/sections";
 import { ManualOrderModal } from "@/components/layout/manual-order-modal";
 import { Ticker } from "@/components/layout/ticker";
 import { Header } from "@/components/layout/header";

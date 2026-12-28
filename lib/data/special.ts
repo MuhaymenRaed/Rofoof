@@ -1,10 +1,8 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
 import { createAnonClient } from "@/lib/supabase/anon";
-import { TAGS } from "./tags";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database } from "@/lib/supabase/types";
-import { SPECIAL_KINDS, type SpecialKind, type SpecialProduct } from "@/lib/special";
+import { hasSizes, SPECIAL_KINDS, type SpecialKind, type SpecialProduct } from "@/lib/special";
 
 export type SpecialProductRow = Omit<
   Database["public"]["Tables"]["special_products"]["Row"],
@@ -12,9 +10,10 @@ export type SpecialProductRow = Omit<
 >;
 
 export function mapSpecialProduct(r: SpecialProductRow): SpecialProduct {
+  const kind = (SPECIAL_KINDS as readonly string[]).includes(r.kind) ? (r.kind as SpecialKind) : "poster";
   return {
     id: r.id,
-    kind: (SPECIAL_KINDS as readonly string[]).includes(r.kind) ? (r.kind as SpecialKind) : "brooch",
+    kind,
     nameAr: r.name_ar,
     nameEn: r.name_en,
     descriptionAr: r.description_ar,
@@ -22,7 +21,8 @@ export function mapSpecialProduct(r: SpecialProductRow): SpecialProduct {
     samples: r.samples ?? [],
     categoryCodes: r.category_codes ?? [],
     price: r.price,
-    priceSmall: r.price_small,
+    // A medal may still hold one from when it came in two sizes.
+    priceSmall: hasSizes(kind) ? r.price_small : null,
     pricePerSticker: r.price_per_sticker ?? 0,
     waterproofExtra: r.waterproof_extra,
     active: r.is_active,
@@ -52,28 +52,24 @@ export function isMissingTable(error: { code?: string } | null): boolean {
  * Every live special product, admin's order first. Empty both when there are
  * none and when the table doesn't exist yet — /special then shows the classic
  * custom requests instead (legacySpecialProducts), so there is always a way to
- * order a custom design.
+ * order a custom design. Part of getStorefront() (./catalog.ts).
  */
-const cachedSpecialProducts = unstable_cache(
-  async (): Promise<SpecialProduct[]> => {
-    const supabase = createAnonClient();
-    const read = (columns: string) =>
-      supabase
-        .from("special_products")
-        .select(columns)
-        .eq("is_active", true)
-        .eq("is_deleted", false)
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: false });
-    let { data, error } = await read(SPECIAL_COLUMN_SETS[0]);
-    if (isMissingColumn(error, /price_per_sticker/)) ({ data, error } = await read(SPECIAL_COLUMN_SETS[1]));
-    if (isMissingTable(error)) return [];
-    if (error) throw error;
-    return (data as unknown as SpecialProductRow[]).map(mapSpecialProduct);
-  },
-  ["catalog:special-products"],
-  { tags: [TAGS.special], revalidate: 300 },
-);
+export async function readSpecialProducts(): Promise<SpecialProduct[]> {
+  const supabase = createAnonClient();
+  const read = (columns: string) =>
+    supabase
+      .from("special_products")
+      .select(columns)
+      .eq("is_active", true)
+      .eq("is_deleted", false)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: false });
+  let { data, error } = await read(SPECIAL_COLUMN_SETS[0]);
+  if (isMissingColumn(error, /price_per_sticker/)) ({ data, error } = await read(SPECIAL_COLUMN_SETS[1]));
+  if (isMissingTable(error)) return [];
+  if (error) throw error;
+  return (data as unknown as SpecialProductRow[]).map(mapSpecialProduct);
+}
 
 /**
  * Every special product for the dashboard, hidden ones included, straight from
@@ -96,13 +92,4 @@ export async function getAllSpecialProducts(): Promise<{ products: SpecialProduc
     return { products: [], missing: isMissingTable(error) };
   }
   return { products: (data as unknown as SpecialProductRow[]).map(mapSpecialProduct), missing: false };
-}
-
-export async function getSpecialProducts(): Promise<SpecialProduct[]> {
-  try {
-    return await cachedSpecialProducts();
-  } catch (error) {
-    console.error("[special] getSpecialProducts failed:", error);
-    return [];
-  }
 }

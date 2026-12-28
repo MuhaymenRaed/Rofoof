@@ -52,7 +52,7 @@ export function RequestHeader({
 
 /**
  * One special request on the customer's order card: a box of its own, however
- * many lines it was stored as, with a row for each sheet (or medal size) and the
+ * many lines it was stored as, with a row for each sheet (or brooch size) and the
  * pictures that go on it.
  */
 export function OrderRequest({
@@ -92,7 +92,7 @@ export function OrderRequest({
                 >
                   <RetryImage src={d.url} alt="" fill sizes="56px" className="object-cover" />
                   <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[10px] font-black leading-none tabular-nums text-white">
-                    {designMark(d, t)}
+                    {designMark(spec.kind, d, t)}
                   </span>
                 </button>
               ))}

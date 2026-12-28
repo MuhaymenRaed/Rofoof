@@ -146,6 +146,11 @@ conditionally, and fall back to the old column set when a `select` for new
 columns errors. A deploy must never depend on a migration that may not be
 applied yet.
 
+**One answer from the API holds 1,000 rows at most**, whatever `.limit()` says,
+and nothing marks it as cut short: "most ordered" was ranked for weeks from half
+the order lines. Count and add up in SQL (`shop_report()`,
+`sales_by_product()`), not over rows in JavaScript.
+
 # Hosting: Cloudflare Workers (OpenNext)
 
 The app runs on Cloudflare Workers through `@opennextjs/cloudflare`, not on
@@ -167,9 +172,19 @@ cutover are in `docs/deploy-cloudflare.md`.
 - **vinext was rejected for this app**: it ignores `images.loaderFile` and
   never builds a `srcset` from a custom loader, which silently breaks the
   `-w<n>` ladder above.
-- **No incremental cache** (`open-next.config.ts`): every page renders fresh.
-  Adding an R2 incremental cache without a D1 tag cache would make every
-  `revalidateTag`/`revalidatePath` a no-op and serve stale prices.
+- **No incremental cache** (`open-next.config.ts`): every page renders fresh,
+  and `unstable_cache` runs its callback every time. Adding an R2 incremental
+  cache without a D1 tag cache would make every `revalidateTag`/
+  `revalidatePath` a no-op and serve stale prices.
+- **Public data comes from `getStorefront()`** (`lib/data/catalog.ts`, or the
+  getters beside it), never from a table read in a page. With nothing cached,
+  one page view had the server read the whole catalogue about seven times — Next
+  prefetches the links on it — and the shop used 12.8 GB of Supabase's 5 GB in
+  three weeks. `lib/data/shared-copy.ts` keeps one copy in Cloudflare's Cache
+  API and asks `catalog_version()`, a few bytes, on every render whether it is
+  still true. **A new public table goes in two places**: a reader in `READERS`,
+  and its name in `catalog_version()`. Without the second, a change to it can
+  take six hours to show.
 - **`@aws-sdk/client-s3` is in `transpilePackages`** — left external, the
   Cloudflare build symlinks it, which fails on Windows with EPERM.
 - **`@opentelemetry/api` is pinned to 1.9.0.** supabase-js optionally

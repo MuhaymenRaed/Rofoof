@@ -18,17 +18,17 @@ import {
 } from "@/lib/actions/special";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR } from "@/lib/products";
-import { KIND_KEY, MEDAL_SIZE_KEY, type SpecialProduct } from "@/lib/special";
+import { hasSizes, KIND_KEY, sizeKey, type SpecialProduct } from "@/lib/special";
 import type { DictKey } from "@/lib/i18n";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
 
 /** Every price a product charges, named: what the admin set, at a glance. */
 function pricesOf(p: SpecialProduct): { key: DictKey; amount: number }[] {
-  const sized = p.kind === "sticker" || p.kind === "medal";
+  const sized = hasSizes(p.kind);
   return [
-    { key: sized ? MEDAL_SIZE_KEY.large : p.kind === "poster" ? "special.perImage" : "special.perPiece", amount: p.price },
-    ...(sized ? [{ key: MEDAL_SIZE_KEY.small, amount: p.priceSmall ?? p.price }] : []),
+    { key: sized ? sizeKey(p.kind, "large") : p.kind === "poster" ? "special.perImage" : "special.perPiece", amount: p.price },
+    ...(sized ? [{ key: sizeKey(p.kind, "small"), amount: p.priceSmall ?? p.price }] : []),
     ...(p.pricePerSticker > 0 ? [{ key: "dash.special.eachSticker" as const, amount: p.pricePerSticker }] : []),
     ...(p.waterproofExtra !== null ? [{ key: "dash.special.waterproof" as const, amount: p.waterproofExtra }] : []),
   ];

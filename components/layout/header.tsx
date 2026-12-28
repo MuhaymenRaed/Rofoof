@@ -53,8 +53,10 @@ export function Header() {
           <span className="text-xl font-black text-brand">{t("brand.name")}</span>
         </Link>
 
-        {/* Desktop nav */}
-        <nav className="hidden flex-1 items-center justify-center gap-1 md:flex">
+        {/* Desktop nav. From lg, not md: an upright tablet has no room for the
+            links beside the icons, and there the whole page slid sideways. It
+            gets the menu button instead. */}
+        <nav className="hidden flex-1 items-center justify-center gap-1 lg:flex">
           {NAV.map((item) => (
             <Link
               key={item.href}
@@ -84,7 +86,7 @@ export function Header() {
         </nav>
 
         {/* Right cluster */}
-        <div className="ms-auto flex items-center gap-1 md:ms-0">
+        <div className="ms-auto flex items-center gap-1 lg:ms-0">
           {/* Language — always visible; on phones the tab bar frees the space.
               The globe goes on the narrowest ones: with the bell there, it was
               what pushed the whole page 6px wider than the screen. */}
@@ -148,7 +150,7 @@ export function Header() {
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={t("aria.menu")}
             aria-expanded={menuOpen}
-            className="tap grid h-9 w-9 place-items-center rounded-lg text-ink-2 transition hover:bg-surface-2 hover:text-ink md:hidden"
+            className="tap grid h-9 w-9 place-items-center rounded-lg text-ink-2 transition hover:bg-surface-2 hover:text-ink lg:hidden"
           >
             {menuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
@@ -157,7 +159,7 @@ export function Header() {
 
       {/* Mobile nav */}
       {menuOpen && (
-        <nav className="border-t border-line-2 bg-surface px-4 py-2 md:hidden">
+        <nav className="border-t border-line-2 bg-surface px-4 py-2 lg:hidden">
           {NAV.map((item) => (
             <Link
               key={item.href}

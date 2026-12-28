@@ -545,7 +545,7 @@ export interface Database {
            */
           /** artwork for THIS custom request alone (grouped, not pooled) */
           custom_images?: string[] | null;
-          /** special orders: sheet size, copies, medal sizes (lib/special.ts parseSpec) */
+          /** special orders: sheet size, copies, brooch sizes (lib/special.ts parseSpec) */
           custom_spec?: unknown;
           /** 'brooch' | 'sticker' | 'poster' | 'medal' | 'manual' */
           custom_kind?: string | null;
@@ -713,19 +713,21 @@ export interface Database {
        * run). See deliveryFeeFor().
        */
       /**
-       * One row per page a visitor opened. The table already existed, unused
-       * and empty; docs/visit-tracking.sql is what lets the storefront write to
-       * it. `visitor_id` is the anonymous device marker (lib/device-id.ts), so
-       * counting distinct ones counts browsers, never people.
+       * One row per page a visitor opened, written by the storefront
+       * (components/layout/visit-tracker.tsx). `visitor_id` is a random number
+       * the browser made for itself, so counting distinct ones counts browsers,
+       * never people.
        */
       page_views: {
         Row: {
           id: string;
           page_path: string;
           visitor_id: string;
+          source: string | null;
+          device: string | null;
           created_at: string;
         };
-        Insert: { page_path: string; visitor_id: string };
+        Insert: { page_path: string; visitor_id: string; source?: string | null; device?: string | null };
         Update: Partial<{ page_path: string; visitor_id: string }>;
         Relationships: [];
       };
@@ -821,8 +823,16 @@ export interface Database {
         Returns: Json;
       };
       dashboard_stats: { Args: Record<string, never>; Returns: Json };
-      /** Service role only: the shop's visits in one read (lib/data/visitors.ts). */
+      /** Changes whenever a row the storefront shows does (lib/data/shared-copy.ts). */
+      catalog_version: { Args: Record<string, never>; Returns: string };
+      /** Service role only: units ordered, by product id. */
+      sales_by_product: { Args: Record<string, never>; Returns: Record<string, number> };
+      /** Service role only: a period's visits, for the overview (lib/data/dashboard.ts). */
       visitor_report: { Args: { p_from: string; p_to: string }; Returns: Json };
+      /** Service role only: visits, sales and buyers of any days (lib/data/visitors.ts). */
+      shop_report: { Args: { p_from: string; p_to: string; p_counted: string }; Returns: Json };
+      /** The kinds checkout prices by size (docs/00-RUN-THIS.sql); missing until it runs. */
+      special_sizes: { Args: Record<string, never>; Returns: string[] };
       admin_customers: {
         Args: { p_limit: number; p_offset: number };
         Returns: Json;

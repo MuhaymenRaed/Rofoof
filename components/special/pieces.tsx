@@ -205,10 +205,14 @@ export function StickerPiece({ src, remote, sizes = "120px" }: { src: string; re
   );
 }
 
-/** A round pin with a metal rim and the gloss of a laminated face. */
-export function BroochPiece({ src, remote }: { src: string; remote?: boolean }) {
+/** A round pin with a metal rim and the gloss of a laminated face. Small is drawn small. */
+export function BroochPiece({ src, size, remote }: { src: string; size: PieceSize; remote?: boolean }) {
   return (
-    <span className="relative block aspect-square w-full rounded-full bg-gradient-to-b from-zinc-200 to-zinc-400 p-[4%] shadow-[0_8px_18px_-8px_rgb(0_0_0/0.5)] dark:from-zinc-500 dark:to-zinc-700">
+    <span
+      className={`relative block aspect-square w-full rounded-full bg-gradient-to-b from-zinc-200 to-zinc-400 p-[4%] shadow-[0_8px_18px_-8px_rgb(0_0_0/0.5)] transition-transform duration-300 motion-reduce:transition-none dark:from-zinc-500 dark:to-zinc-700 ${
+        size === "small" ? "scale-[0.68]" : ""
+      }`}
+    >
       <span className="relative block h-full w-full overflow-hidden rounded-full bg-surface-2">
         <Art src={src} remote={remote} sizes="120px" />
         <span
@@ -221,8 +225,8 @@ export function BroochPiece({ src, remote }: { src: string; remote?: boolean }) 
   );
 }
 
-/** A medal: a split ring, a link, and the plate. Small is drawn small. */
-export function MedalPiece({ src, size, remote }: { src: string; size: PieceSize; remote?: boolean }) {
+/** A medal: a split ring, a link, and the plate. */
+export function MedalPiece({ src, remote }: { src: string; remote?: boolean }) {
   return (
     <span className="relative flex w-full flex-col items-center">
       <span
@@ -231,10 +235,7 @@ export function MedalPiece({ src, size, remote }: { src: string; size: PieceSize
         style={{ aspectRatio: "1" }}
       />
       <span aria-hidden="true" className="-mt-px block h-[0.45rem] w-[3px] rounded-full bg-zinc-400 dark:bg-zinc-500" />
-      <span
-        className="relative block aspect-square overflow-hidden rounded-[16%] border-[3px] border-white bg-surface-2 shadow-[0_8px_18px_-8px_rgb(0_0_0/0.5)] transition-[width] duration-300 motion-reduce:transition-none dark:border-zinc-200"
-        style={{ width: size === "large" ? "86%" : "62%" }}
-      >
+      <span className="relative block aspect-square w-[86%] overflow-hidden rounded-[16%] border-[3px] border-white bg-surface-2 shadow-[0_8px_18px_-8px_rgb(0_0_0/0.5)] dark:border-zinc-200">
         <Art src={src} remote={remote} sizes="120px" />
       </span>
     </span>
