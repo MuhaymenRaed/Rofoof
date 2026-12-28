@@ -394,7 +394,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
         )}
         {/* Same affordance as the phone: the photo says it opens. */}
         {mainImage && (
-          <span className="pointer-events-none absolute bottom-3 end-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-ink/75 px-2.5 py-1.5 text-[11px] font-bold text-surface backdrop-blur-[2px]">
+          <span className="pointer-events-none absolute bottom-3 end-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-ink/90 px-2.5 py-1.5 text-[11px] font-bold text-surface backdrop-blur-[2px]">
             <Search size={12} />
             {t("product.tapToExpandShort")}
           </span>
@@ -419,7 +419,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
             same at-a-glance number here that each design gets in a package. */}
         {ready && isAdmin && !isPackage && product.stock != null && (
           <span
-            className="absolute top-3 start-3 z-20 rounded-full bg-ink/80 px-2 py-0.5 text-[10px] font-black text-surface backdrop-blur-[1px]"
+            className="absolute top-3 start-3 z-20 rounded-full bg-ink/90 px-2 py-0.5 text-[10px] font-black text-surface backdrop-blur-[1px]"
             title={t("dash.itemStock")}
           >
             {product.stock}
@@ -478,7 +478,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                   the one place nobody looks when they are looking AT a picture.
                   `pointer-events-none` and placed after the button, so it sits
                   on top visually while the tap still goes through to it. */}
-              <span className="pointer-events-none absolute bottom-2 end-2 inline-flex items-center gap-1.5 rounded-full bg-ink/75 px-2.5 py-1.5 text-[11px] font-bold text-surface backdrop-blur-[2px]">
+              <span className="pointer-events-none absolute bottom-2 end-2 inline-flex items-center gap-1.5 rounded-full bg-ink/90 px-2.5 py-1.5 text-[11px] font-bold text-surface backdrop-blur-[2px]">
                 <Search size={12} />
                 {t("product.tapToExpandShort")}
               </span>
@@ -620,7 +620,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                           from the same screen the shopper sees. */}
                       {ready && isAdmin && it.stock != null && !out && (
                         <span
-                          className="absolute top-1 start-1 min-w-4 rounded-full bg-ink/80 px-1 text-center text-[9px] font-black text-surface backdrop-blur-[1px]"
+                          className="absolute top-1 start-1 min-w-4 rounded-full bg-ink/90 px-1 text-center text-[9px] font-black text-surface backdrop-blur-[1px]"
                           title={t("dash.itemStock")}
                         >
                           {it.stock}

@@ -18,7 +18,9 @@
   --surface-2: #f0ebe4;
   --surface-3: #e8e2da;
 
-  --ink: #1c1208;
+  /* Titles and names. A soft charcoal, not black: at the font's heaviest weight
+     a near-black looked hard on the cream page. Still 9:1 on white. */
+  --ink: #4e4843;
   --ink-2: #6b5e50;
   --ink-3: #a8998a;
 
