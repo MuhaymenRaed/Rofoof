@@ -1,14 +1,19 @@
-rofoof-sans-400/600/700.woff2 are IBM Plex Sans Arabic 1.101 (Regular, SemiBold,
-Bold), cut down to the letters the shop writes in: Arabic, Persian and Kurdish, and
-Latin. The licence below asks a changed copy to go by another name, hence this one.
+baloo-bhaijaan-2.woff2 is Baloo Bhaijaan 2 (one variable file, weights 400 to 800),
+changed in two ways and no others:
+
+- cut down (npm "subset-font") to the letters the shop writes in, Arabic, Persian and
+  Latin, with the features that join Arabic letters, place their marks and line digits
+  up in columns (tnum);
+- its line box set to 1.06 em above the baseline and 0.44 em below, so that words and
+  prices sit in the middle of a button.
 
 -------------------------------------------------------------------------------
 
-Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+Copyright 2019 The Baloo 2 Project Authors (https://github.com/EkType/Baloo2)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-https://openfontlicense.org
+http://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
