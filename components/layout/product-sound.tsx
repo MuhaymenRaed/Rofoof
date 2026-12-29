@@ -26,9 +26,8 @@ export function ProductSound({
   compact?: boolean;
 }) {
   const { t } = useCatalog();
-  const playing = useSyncExternalStore(player.subscribe, player.isPlaying, () => false);
+  const on = useSyncExternalStore(player.subscribe, () => player.isPlaying(url), () => false);
   const off = useSyncExternalStore(player.subscribe, player.isOff, () => false);
-  const on = playing && player.isOn(url);
 
   useEffect(() => {
     if (!player.isOff() && !player.isSparing()) void player.playOver({ url, loop: false, title, volume });

@@ -1,10 +1,15 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { COUNTING_SINCE, daysIn, type Amounts, type Period, type ShopReport } from "@/lib/visitors";
+import { baghdadToday, COUNTING_SINCE, daysIn, isDay, type Amounts, type Period, type ShopReport } from "@/lib/visitors";
 
 export type ShopReportResult =
   | { ok: true; report: ShopReport }
   | { ok: false; error: "migration_missing" | "failed" };
+
+/** What the overview shows of the report. */
+export type VisitsResult =
+  | ({ ok: true } & Pick<ShopReport, "visitors" | "visits" | "since" | "counted">)
+  | Extract<ShopReportResult, { ok: false }>;
 
 const n = (v: unknown) => Number(v ?? 0);
 const orNull = (v: unknown) => (v == null ? null : Number(v));
@@ -118,4 +123,25 @@ export async function getShopReport(period: Period): Promise<ShopReportResult> {
       clients: { total: n(clients.total), fresh: n(clients.fresh), buyers: n(clients.buyers), repeat: n(clients.repeat) },
     },
   };
+}
+
+/**
+ * Who opened the shop in a period, for the overview. Taken from the report, so
+ * the two screens can't show different numbers for the same days. Never throws:
+ * the rest of the overview is worth showing without it.
+ */
+export async function getVisits(period: Period): Promise<VisitsResult> {
+  // A year that is still being typed.
+  if (!isDay(period?.from) || !isDay(period?.to)) return { ok: true, visitors: 0, visits: 0, since: null, counted: false };
+  // Asked for days that haven't come yet, shop_report() answers with today's.
+  if (period.from > baghdadToday()) return { ok: true, visitors: 0, visits: 0, since: null, counted: true };
+  try {
+    const result = await getShopReport(period);
+    if (!result.ok) return result;
+    const { visitors, visits, since, counted } = result.report;
+    return { ok: true, visitors, visits, since, counted };
+  } catch (error) {
+    console.error("[visitors] overview:", error);
+    return { ok: false, error: "failed" };
+  }
 }

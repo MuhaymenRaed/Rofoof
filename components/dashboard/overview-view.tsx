@@ -47,7 +47,7 @@ const STAT_META: {
   // All-time, and the only place the shop's total customer count appears.
   // It used to be a rolling 30-day "new users" figure here and an all-time
   // one down in the mini stats, which read as two unrelated numbers; the
-  // period panel above now owns "new in a span", so this owns the total.
+  // report in Customers has "new in a period", so this owns the total.
   { key: "dash.totalClients", color: "#0ea5a4", icon: "users", field: "totalClients" },
   { key: "dash.activeOrders", color: "#8b5cf6", icon: "bag", field: "activeOrders" },
   { key: "dash.revenue", color: "#e8321a", icon: "trend", field: "revenue", money: true },

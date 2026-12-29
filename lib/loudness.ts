@@ -45,8 +45,10 @@ export interface Level {
   wake(): void;
 }
 
+/** One for every element: a phone has only a few to give. */
+let ctx: AudioContext | null = null;
+
 export function levelOf(el: HTMLAudioElement): Level {
-  let ctx: AudioContext | null = null;
   let gain: GainNode | null = null;
   let value = el.volume;
   return {
@@ -60,19 +62,18 @@ export function levelOf(el: HTMLAudioElement): Level {
       if (gain || !fixed) return;
       try {
         el.crossOrigin = "anonymous";
-        ctx = new AudioContext();
+        ctx ??= new AudioContext();
         gain = ctx.createGain();
         gain.gain.value = value;
         ctx.createMediaElementSource(el).connect(gain).connect(ctx.destination);
       } catch {
         gain = null;
-        ctx = null;
         fixed = false;
       }
     },
     led: () => gain !== null,
     wake() {
-      if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
+      if (gain && ctx && ctx.state !== "running") ctx.resume().catch(() => {});
     },
   };
 }

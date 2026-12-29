@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
 import { formatPrice } from "@/lib/format";
+import { useMouseDrag } from "@/lib/hooks/use-mouse-drag";
 import { prefersReducedMotion } from "@/lib/theme-swap";
+import { useScrollEdges } from "@/lib/use-scroll-edges";
 
 /** One rung: "this many pieces or more → this unit price". */
 export interface LadderRung {
@@ -61,6 +63,9 @@ export function PriceLadder({
     return best;
   }, [sorted, count]);
 
+  useMouseDrag(scroller);
+  const { more } = useScrollEdges(scroller, sorted.length);
+
   const activeRung = sorted.find((r) => r.minQty === activeMin);
   /** The starting price, which every rung's saving is measured against. */
   const openingPrice = sorted[0]?.unitPrice ?? 0;
@@ -115,54 +120,76 @@ export function PriceLadder({
         <p className="mt-0.5 text-[10px] leading-relaxed text-ink-3">{hint}</p>
       </div>
 
-      {/* Scrolls instead of cramping when the admin adds many rungs.
+      {/* As many as fit are simply there. With more than that it scrolls, and
+          says so: a thin bar to pull under the prices, which a mouse can also
+          drag, and a fade on the side that has more. It used to hide the bar,
+          and the last price was cut through the middle with nothing to show
+          there was a rest of it.
           Separators are a 1px GAP letting this row's own background show
           through, not `divide-x`: that utility skips the first child and hangs
           its border on the neighbour, so the edge beside the lit rung — whose
           tinted `bg-brand-soft` sits right up against it — read as no line at
           all. A gap can't be swallowed by an adjacent background, so every
           pair is separated identically whichever rung is lit. */}
-      <div
-        ref={scroller}
-        className="no-scrollbar flex gap-px overflow-x-auto bg-line-2"
-      >
-        {sorted.map((rung) => {
-          const active = rung.minQty === activeMin;
-          // Only ever shown when it is a real saving: a ladder an admin has
-          // entered out of order would otherwise sprout a "-0%" or a rise.
-          const saved =
-            openingPrice > 0
-              ? Math.round(((openingPrice - rung.unitPrice) / openingPrice) * 100)
-              : 0;
-          return (
-            <div
-              key={rung.minQty}
-              ref={active ? activeCell : undefined}
-              aria-current={active ? "true" : undefined}
-              // An explicit background on every cell, because the 1px gaps
-              // between them are only visible as lines while the cells
-              // themselves are opaque.
-              className={`relative min-w-24 flex-1 shrink-0 px-2 pb-2 pt-2.5 text-center transition ${
-                active ? "bg-brand-soft" : "bg-surface"
-              }`}
-            >
-              {/* A bar rather than a border, so the lit rung reads at a glance
-                  without the cell's width shifting when it changes. */}
-              {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-brand" />}
-              <p className="text-[10px] font-bold text-ink-3">
-                <span dir="ltr">{rung.minQty}+</span> {t("cart.pieces")}
-              </p>
-              <p className={`text-[12px] font-black ${active ? "text-brand" : "text-ink"}`}>
-                {formatPrice(rung.unitPrice, lang)}
-              </p>
-              {saved > 0 && (
-                <p dir="ltr" className="text-[9px] font-black text-emerald-600">
-                  -{saved}%
+      <div className="relative">
+        <div
+          ref={scroller}
+          className={`thin-scroll flex select-none gap-px overflow-x-auto overscroll-x-contain bg-line-2 ${
+            more.start || more.end ? "cursor-grab" : ""
+          }`}
+        >
+          {sorted.map((rung) => {
+            const active = rung.minQty === activeMin;
+            // Only ever shown when it is a real saving: a ladder an admin has
+            // entered out of order would otherwise sprout a "-0%" or a rise.
+            const saved =
+              openingPrice > 0
+                ? Math.round(((openingPrice - rung.unitPrice) / openingPrice) * 100)
+                : 0;
+            return (
+              <div
+                key={rung.minQty}
+                ref={active ? activeCell : undefined}
+                aria-current={active ? "true" : undefined}
+                // An explicit background on every cell, because the 1px gaps
+                // between them are only visible as lines while the cells
+                // themselves are opaque.
+                className={`relative min-w-max flex-1 shrink-0 px-1.5 pb-2 pt-2.5 text-center transition ${
+                  active ? "bg-brand-soft" : "bg-surface"
+                }`}
+              >
+                {/* A bar rather than a border, so the lit rung reads at a glance
+                    without the cell's width shifting when it changes. */}
+                {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-brand" />}
+                <p className="text-[10px] font-bold text-ink-3">
+                  <span dir="ltr">{rung.minQty}+</span> {t("cart.pieces")}
                 </p>
-              )}
-            </div>
-          );
-        })}
+                <p className={`text-[12px] font-black ${active ? "text-brand" : "text-ink"}`}>
+                  {formatPrice(rung.unitPrice, lang)}
+                </p>
+                {saved > 0 && (
+                  <p dir="ltr" className="text-[9px] font-black text-emerald-600">
+                    -{saved}%
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {(["start", "end"] as const).map((side) => (
+          <span
+            key={side}
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-0 w-7 transition-opacity duration-200 ${
+              side === "start" ? "start-0" : "end-0"
+            } ${more[side] ? "" : "opacity-0"}`}
+            // Gradients have no logical directions: the start edge is the right
+            // one in Arabic.
+            style={{
+              background: `linear-gradient(to ${(side === "start") === (lang === "ar") ? "left" : "right"}, var(--surface), transparent)`,
+            }}
+          />
+        ))}
       </div>
     </div>
   );

@@ -962,27 +962,19 @@ export const dict = {
     ar: "تُحتسب تلقائياً على كل طلب حسب المحافظة",
     en: "Applied automatically to every order based on the province",
   },
-  /* The audience half of the period panel. Every one of these moves with the
-     day/month/year picker, exactly like the money figures above them — which is
-     what distinguishes them from the similarly-named all-time tiles on the
-     overview (dash.newUsers is a fixed 30-day window; dash.totalCustomers is
-     all-time). Each label states its own window so the two can't be confused. */
-  "dash.audience": { ar: "الزوار والعملاء", en: "Audience" },
-  /* The one line that separates this block from the all-time tiles below it. */
+  /* The visitors in the overview's period panel. They move with its
+     day/month/year picker, and are the visitors report's own numbers. */
+  "dash.audience": { ar: "زوار الموقع", en: "Site visitors" },
+  /* What separates them from the all-time tiles below. */
   "dash.inPeriod": { ar: "خلال الفترة المحددة", en: "in the selected period" },
-  "dash.newClients": { ar: "عملاء جدد", en: "New clients" },
+  "dash.visitsDetails": { ar: "كل التفاصيل", en: "Full details" },
   "dash.visits": { ar: "الزيارات", en: "Visits" },
   "dash.visitors": { ar: "الزوار", en: "Visitors" },
-  /* Shown only while visits read zero — the table refuses the storefront's
-     writes until the migration is run, and that is the likeliest reason. */
-  "dash.visitsHint": {
-    ar: "لا توجد زيارات مسجّلة لهذه الفترة. إن كانت صفراً دائماً، شغّل docs/00-RUN-THIS.sql في Supabase لتفعيل تسجيل الزيارات.",
-    en: "No visits recorded for this period. If it is always zero, run docs/00-RUN-THIS.sql in Supabase to switch visit recording on.",
+  "dash.visitorsHint": {
+    ar: "كل من فتح الموقع، حتى بدون حساب أو طلب.",
+    en: "Everyone who opened the site, even with no account or order.",
   },
-  "dash.visitsSince": {
-    ar: "قبل {day} كان يُعدّ فقط من طلب أو جرّب كود خصم.",
-    en: "Before {day}, only people who had ordered or tried a discount code were counted.",
-  },
+  "dash.visitsSince": { ar: "بدأ العدّ في {day}.", en: "Counting began on {day}." },
 
   "dash.feeDefault": {
     ar: "الأجرة الافتراضية (لأي محافظة بلا سعر خاص)",
@@ -1916,6 +1908,23 @@ export const dict = {
   "special.about": { ar: "عن المنتج", en: "About this product" },
   "special.hint.sheet": { ar: "كل صورة تصير ستكر واحد، وتحدد العدد بعدها.", en: "Each picture becomes one sticker; you set how many after." },
   "special.hint.piece": { ar: "كل صورة تصير قطعة واحدة، وتحدد العدد بعدها.", en: "Each picture becomes one piece; you set how many after." },
+  "special.hint.disc": {
+    ar: "لكل ميدالية صورة للوجه وصورة للخلف، وصورة القرص اختيارية.",
+    en: "Each medal takes a front and a back picture. A picture on the disc is optional.",
+  },
+  "special.disc.medal": { ar: "ميدالية", en: "Medal" },
+  "special.disc.face": { ar: "الوجه", en: "Front" },
+  "special.disc.back": { ar: "الخلف", en: "Back" },
+  "special.disc.disc": { ar: "القرص", en: "Disc" },
+  "special.disc.needed": { ar: "مطلوبة", en: "Required" },
+  "special.disc.optional": { ar: "اختيارية", en: "Optional" },
+  "special.disc.change": { ar: "تغيير", en: "Change" },
+  "special.disc.add.face": { ar: "أضف صورة الوجه", en: "Add the front picture" },
+  "special.disc.add.back": { ar: "أضف صورة الخلف", en: "Add the back picture" },
+  "special.disc.add.disc": { ar: "أضف صورة القرص", en: "Add the disc picture" },
+  "special.disc.more": { ar: "ميدالية أخرى", en: "Another medal" },
+  "special.disc.none": { ar: "بدون صورة", en: "No picture" },
+  "special.disc.printed": { ar: "بصورة على القرص", en: "with a disc picture" },
   "special.zoom": { ar: "كبّر المعاينة", en: "See it larger" },
   "special.size": { ar: "الحجم", en: "Size" },
   "special.holds": { ar: "تتسع لـ {n} ستكر · أقل طلب {m}", en: "Holds {n} stickers · minimum {m}" },
@@ -1938,6 +1947,10 @@ export const dict = {
   },
   "special.viewSheet": { ar: "شوف الورقة", en: "See the sheet" },
   "special.hideSheet": { ar: "إخفاء الورقة", en: "Hide the sheet" },
+  "special.png": { ar: "تحميل الورقة PNG", en: "Download sheet (PNG)" },
+  "special.pngBusy": { ar: "نجهّز الورقة…", en: "Preparing the sheet…" },
+  "special.pngReady": { ar: "الورقة جاهزة، اضغط للحفظ", en: "Ready, tap to save" },
+  "special.pngFailed": { ar: "لم تصل كل الصور، اضغط مرة أخرى", en: "Some pictures didn't arrive. Try again" },
   "special.sheetHeader": { ar: "ستكرات حسب الطلب", en: "Stickers on demand" },
   "special.note": { ar: "ملاحظات للطلب (اختياري)", en: "Notes for your order (optional)" },
   "special.notePlaceholder": {
@@ -2017,6 +2030,10 @@ export const dict = {
   "push.failed": {
     ar: "لم يكتمل التفعيل. تأكد من اتصالك وحاول مرة أخرى.",
     en: "That didn't go through. Check your connection and try again.",
+  },
+  "push.unanswered": {
+    ar: "لم يصلنا الإذن بعد. اضغط «تفعيل الإشعارات» مرة أخرى واختر «سماح».",
+    en: "We don't have permission yet. Press Turn on notifications again and choose Allow.",
   },
   "push.install.title": { ar: "ثبّت رفوف لتصلك الإشعارات", en: "Install rofoof to get notifications" },
   "push.install.body": {
@@ -2169,8 +2186,8 @@ export const dict = {
     en: "One picture has no transparent background, so it will fall as a full square. A cut-out PNG looks better.",
   },
   "dash.sections.musicHint": {
-    ar: "ملف mp3 من جهازك. تبدأ مع أول لمسة في الصفحة، وللزبون زر لإيقافها. الأفضل مقطع قصير أصغر من 2 ميغابايت، فأغلب الزبائن على بيانات الهاتف.",
-    en: "An mp3 from your device. It starts with the first tap on the page, and customers can turn it off. A short clip under 2 MB is best: most customers are on mobile data.",
+    ar: "ملف mp3 من جهازك، ونصغّر حجمه قبل حفظه. تبدأ مع أول لمسة في الصفحة، وللزبون زر لإيقافها. المقطع القصير أفضل، فأغلب الزبائن على بيانات الهاتف.",
+    en: "An mp3 from your device; it is made smaller before it is saved. It starts with the first tap on the page, and customers can turn it off. A short clip is best: most customers are on mobile data.",
   },
   "dash.sections.audioFailed": {
     ar: "لم يُرفع الملف. تأكد من الاتصال وحاول مرة أخرى.",
@@ -2184,10 +2201,18 @@ export const dict = {
   "dash.sections.audio": { ar: "اختر ملف mp3", en: "Choose an mp3" },
   "dash.sections.volume": { ar: "قوة الصوت", en: "Volume" },
   "dash.sections.loop": { ar: "تكرار الموسيقى", en: "Loop the music" },
-  "dash.sections.loopHint": { ar: "بدونه تُعزف مرة واحدة في كل زيارة.", en: "Without it, it plays once per visit." },
-  "dash.sections.badAudio": { ar: "اختر ملف mp3 أصغر من 12 ميغابايت.", en: "Choose an mp3 smaller than 12 MB." },
+  "dash.sections.loopHint": {
+    ar: "بدونه تُعزف مرة واحدة ثم تتوقف. وموسيقى الفلتر الفرعي تُعزف كلما اختاره الزبون.",
+    en: "Without it, it plays once and stops. A sub-filter's music plays each time a customer picks it.",
+  },
+  "dash.sections.badAudio": { ar: "اختر ملف mp3 لا يزيد عن ربع ساعة.", en: "Choose an mp3 of 15 minutes or less." },
   "dash.sections.save": { ar: "حفظ القسم", en: "Save section" },
+  "dash.sections.shrinking": { ar: "نصغّر الملف…", en: "Making it smaller…" },
   "dash.sections.uploading": { ar: "يُرفع…", en: "Uploading…" },
+  "dash.sections.audioShrunk": {
+    ar: "صغّرنا الملف من {a} إلى {b} ميغابايت.",
+    en: "Made smaller: from {a} MB to {b} MB.",
+  },
   "dash.migrationSections": {
     ar: "لم يُحفظ: شغّل الملف docs/00-RUN-THIS.sql في Supabase أولاً.",
     en: "Not saved: run docs/00-RUN-THIS.sql in Supabase first.",

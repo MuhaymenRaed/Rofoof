@@ -38,14 +38,14 @@ export function AnnouncementEditor() {
           value={ar}
           onChange={(e) => setAr(e.target.value)}
           placeholder="عربي"
-          className="dash-input h-9 sm:w-48"
+          className="dash-input h-9 min-w-0 sm:w-48"
         />
         <input
           value={en}
           onChange={(e) => setEn(e.target.value)}
           placeholder="English"
           dir="ltr"
-          className="dash-input h-9 text-start sm:w-48"
+          className="dash-input h-9 min-w-0 text-start sm:w-48"
         />
         <label className="flex items-center gap-1.5 px-1 text-xs font-semibold text-ink-2">
           <input

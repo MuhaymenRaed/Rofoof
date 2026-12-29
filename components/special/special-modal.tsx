@@ -6,16 +6,19 @@ import { useCatalog, useStoreActions } from "@/components/providers/store-provid
 import { useAuth } from "@/components/providers/auth-provider";
 import { ProductSound } from "@/components/layout/product-sound";
 import { PickButton } from "@/components/special/builder-parts";
+import { DiscBuilder, isStarted, missingPart, newMedal, type Medal } from "@/components/special/disc-builder";
 import { KindMark } from "@/components/special/kind-mark";
 import { PieceBuilder, type Piece } from "@/components/special/piece-builder";
-import { SheetPreview, SpecialPiece } from "@/components/special/pieces";
+import { DiscMedal, SheetPreview, SpecialPiece } from "@/components/special/pieces";
 import { PreviewStage } from "@/components/special/preview-stage";
 import { newSheet, placeOnSheets, SheetBuilder, type Sheet } from "@/components/special/sheet-builder";
+import { SheetSave } from "@/components/special/sheet-save";
 import { useArtworks } from "@/components/special/use-artworks";
 import { Cart, Droplet, Plus, Tag, X } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR, MANUAL_ORDER_COLOR } from "@/lib/products";
 import {
+  DISC_PARTS,
   hasTwoSizes,
   MAX_DESIGNS,
   piecePrice,
@@ -24,6 +27,7 @@ import {
   sheetPrice,
   sheetSizes,
   sumCopies,
+  type DiscPart,
   type PieceSize,
   type SpecialProduct,
 } from "@/lib/special";
@@ -36,11 +40,27 @@ type CSSVars = React.CSSProperties & Record<string, string>;
 /** Uploads at once. Three keeps a phone on bad data moving without choking it. */
 const UPLOAD_POOL = 3;
 
+/** On the grey the large preview stands on. */
+const STAGE_BUTTON =
+  "tap inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-[13px] font-bold text-zinc-800 shadow-[0_6px_18px_-8px_rgb(0_0_0/0.6)] transition hover:bg-zinc-100 disabled:opacity-75";
+
 const FOOTER_BUTTON =
   "tap cta relative flex flex-1 items-center justify-center gap-2 overflow-hidden rounded-2xl bg-[var(--c)] py-3.5 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50";
 
-const artOf = (sheets: Sheet[], pieces: Piece[]) =>
-  new Set([...sheets.flatMap((s) => s.designs), ...pieces].map((d) => d.art));
+/** What is being made: sheets of stickers, disc medals, or pieces of anything
+ *  else. Only the one the product is has anything in it. */
+interface Work {
+  sheets: Sheet[];
+  medals: Medal[];
+  pieces: Piece[];
+}
+
+/** The pictures it uses, in order. */
+const artOf = ({ sheets, medals, pieces }: Work) =>
+  new Set([
+    ...[...sheets.flatMap((s) => s.designs), ...pieces].map((d) => d.art),
+    ...medals.flatMap((m) => DISC_PARTS.map((part) => m[part]).filter((id) => id !== "")),
+  ]);
 
 /**
  * The order window for one special product, in the order a customer thinks: the
@@ -58,6 +78,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   const art = useArtworks();
 
   const sticker = product.kind === "sticker";
+  const disc = product.kind === "disc";
   const twoSizes = hasTwoSizes(product);
   const name = lang === "ar" ? product.nameAr : product.nameEn || product.nameAr;
   const about = lang === "ar" ? product.descriptionAr : product.descriptionEn || product.descriptionAr;
@@ -67,6 +88,10 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   const [activeSheet, setActive] = useState(0);
   const active = Math.min(activeSheet, sheets.length - 1);
   const [pieces, setPieces] = useState<Piece[]>([]);
+  // The first one is there from the start: its empty places say what it takes.
+  const [medals, setMedals] = useState<Medal[]>(() => (disc ? [newMedal("large")] : []));
+  /** "medal:part" while the picture for it is being made ready */
+  const [filling, setFilling] = useState<string | null>(null);
   const [pieceSize, setPieceSize] = useState<PieceSize>("large");
   const [waterproof, setWaterproof] = useState(false);
   const [note, setNote] = useState("");
@@ -125,12 +150,31 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
     else setPieces((prev) => [...prev, ...added.map((d) => ({ ...d, size: pieceSize }))]);
   }
 
+  /** One picture, for one place of a medal. The one that was there is let go. */
+  async function fillPart(id: string, part: DiscPart, files: File[]) {
+    const before = medals.find((m) => m.id === id)?.[part];
+    setFilling(`${id}:${part}`);
+    const [added] = await art.add(files, 1).finally(() => setFilling(null));
+    if (!added) return;
+    setMedals((prev) => prev.map((m) => (m.id === id ? { ...m, [part]: added } : m)));
+    if (before) art.remove([before]);
+  }
+
   /** Take a change, and let go of the pictures it leaves nowhere. */
-  function apply(nextSheets: Sheet[], nextPieces: Piece[]) {
-    const used = artOf(nextSheets, nextPieces);
-    art.remove([...artOf(sheets, pieces)].filter((id) => !used.has(id)));
-    setSheets(nextSheets);
-    setPieces(nextPieces);
+  function apply(change: Partial<Work>) {
+    const now = { sheets, medals, pieces };
+    const next = { ...now, ...change };
+    const used = artOf(next);
+    art.remove([...artOf(now)].filter((id) => !used.has(id)));
+    setSheets(next.sheets);
+    setMedals(next.medals);
+    setPieces(next.pieces);
+  }
+
+  function sizeAll(size: PieceSize) {
+    setPieceSize(size);
+    setPieces((prev) => prev.map((p) => ({ ...p, size })));
+    setMedals((prev) => prev.map((m) => ({ ...m, size })));
   }
 
   /** Bring up the sheet that needs more, at the place where more is added. */
@@ -141,12 +185,14 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
 
   /* --------------------------------- prices --------------------------------- */
 
+  /** The medals that are part of the order: one nobody has put a picture in is only an offer. */
+  const started = medals.filter(isStarted);
   const autoTotal = sticker
     ? sheets.reduce(
         (s, sh) => s + (sh.designs.length ? sheetPrice(product, sh.size, waterproof, sumCopies(sh.designs)) : 0),
         0,
       )
-    : pieces.reduce((s, p) => s + piecePrice(product, waterproof, p.size) * p.copies, 0);
+    : (disc ? started : pieces).reduce((s, p) => s + piecePrice(product, waterproof, p.size) * p.copies, 0);
   // Offered only once auth has resolved, so it can't flash up for a customer.
   // An empty box is an admin who hasn't typed yet, not a price of zero.
   const canPriceManually = ready && isAdmin;
@@ -154,14 +200,22 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   const total = manual ?? autoTotal;
 
   const readySheets = sheets.filter((s) => s.designs.length > 0);
+  /** The sheet being looked at, as a picture of it. */
+  const onSheet = sticker
+    ? sheets[active].designs.map((d) => ({ src: art.previewOf(d.art), copies: d.copies }))
+    : [];
   /** Nothing to sell yet: the button at the foot asks for pictures first. */
-  const empty = sticker ? readySheets.length === 0 : pieces.length === 0;
+  const empty = sticker ? readySheets.length === 0 : (disc ? started : pieces).length === 0;
   /** The first sheet that can't be printed yet, for having too few on it. */
   const short = readySheets.find((s) => sheetIssue(s.size, sumCopies(s.designs)) === "under");
+  /** The medal that isn't finished, and the next picture it can't do without. */
+  const unfinished = started.length > 0 ? started.find((m) => missingPart(m)) : medals[0];
+  const missing = unfinished ? missingPart(unfinished) : null;
   const canSend =
     !art.converting &&
     !busy &&
     !empty &&
+    !missing &&
     readySheets.every((s) => sheetIssue(s.size, sumCopies(s.designs)) === null) &&
     (!manualOn || manual !== null);
 
@@ -170,7 +224,7 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
   async function submit() {
     if (!canSend) return;
     setError(null);
-    const usedIds = [...artOf(readySheets, pieces)];
+    const usedIds = [...artOf({ sheets: readySheets, medals: started, pieces })];
     const used = art.arts.filter((a) => usedIds.includes(a.id));
     setProgress({ done: 0, of: used.length });
     try {
@@ -208,13 +262,23 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
                 designs: s.designs.map((d) => ({ url: url(d.art), copies: d.copies })),
               })),
             }
-          : {
-              designs: pieces.map((p) => ({
-                url: url(p.art),
-                copies: p.copies,
-                ...(twoSizes ? { size: p.size } : {}),
-              })),
-            }),
+          : disc
+            ? {
+                designs: started.map((m) => ({
+                  url: url(m.face),
+                  back: url(m.back),
+                  ...(m.disc ? { disc: url(m.disc) } : {}),
+                  copies: m.copies,
+                  ...(twoSizes ? { size: m.size } : {}),
+                })),
+              }
+            : {
+                designs: pieces.map((p) => ({
+                  url: url(p.art),
+                  copies: p.copies,
+                  ...(twoSizes ? { size: p.size } : {}),
+                })),
+              }),
       });
       onClose();
       openCart();
@@ -271,23 +335,32 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
               active={active}
               countRef={countRef}
               onActive={setActive}
-              onChange={(next) => apply(next, pieces)}
+              onChange={(next) => apply({ sheets: next })}
               onFiles={addFiles}
               onZoom={() => setZoom(0)}
               previewOf={art.previewOf}
               converting={art.converting}
+            />
+          ) : disc ? (
+            <DiscBuilder
+              product={product}
+              medals={medals}
+              size={pieceSize}
+              onChange={(next) => apply({ medals: next })}
+              onPicture={fillPart}
+              onSizeAll={sizeAll}
+              onZoom={setZoom}
+              previewOf={art.previewOf}
+              filling={filling}
             />
           ) : (
             <PieceBuilder
               product={product}
               pieces={pieces}
               size={pieceSize}
-              onChange={(next) => apply(sheets, next)}
+              onChange={(next) => apply({ pieces: next })}
               onFiles={addFiles}
-              onSizeAll={(s) => {
-                setPieceSize(s);
-                setPieces((prev) => prev.map((p) => ({ ...p, size: s })));
-              }}
+              onSizeAll={sizeAll}
               onZoom={setZoom}
               previewOf={art.previewOf}
               converting={art.converting}
@@ -410,7 +483,13 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
                 {formatPrice(total, lang)}
               </p>
             </div>
-            {empty && !art.converting ? (
+            {missing && unfinished && !art.converting ? (
+              // The next picture, by its place: the front, then the back.
+              <PickButton single onFiles={(files) => fillPart(unfinished.id, missing, files)} className={FOOTER_BUTTON}>
+                <Plus size={17} />
+                {t(`special.disc.add.${missing}`)}
+              </PickButton>
+            ) : empty && !art.converting ? (
               <PickButton onFiles={addFiles} className={FOOTER_BUTTON}>
                 <Plus size={17} />
                 {t("custom.addImages")}
@@ -449,12 +528,34 @@ export function SpecialModal({ product, onClose }: { product: SpecialProduct; on
 
       {zoom !== null &&
         (sticker ? (
-          <PreviewStage width="min(88vw, 26rem, calc(74dvh * 0.71))" onClose={() => setZoom(null)}>
-            <SheetPreview
-              size={sheets[active].size}
-              designs={sheets[active].designs.map((d) => ({ src: art.previewOf(d.art), copies: d.copies }))}
-            />
+          <PreviewStage
+            width="min(88vw, 26rem, calc((100dvh - 14rem) * 0.71))"
+            onClose={() => setZoom(null)}
+            action={
+              onSheet.length > 0 && (
+                <SheetSave
+                  sheet={{ size: sheets[active].size, designs: onSheet }}
+                  name={`rofoof-sheet-${active + 1}`}
+                  className={STAGE_BUTTON}
+                />
+              )
+            }
+          >
+            <SheetPreview size={sheets[active].size} designs={onSheet} />
           </PreviewStage>
+        ) : disc ? (
+          medals[zoom] && (
+            <PreviewStage width="min(86vw, 25rem, 56dvh)" onClose={() => setZoom(null)}>
+              <DiscMedal
+                pictures={{
+                  face: art.previewOf(medals[zoom].face),
+                  back: art.previewOf(medals[zoom].back),
+                  disc: art.previewOf(medals[zoom].disc),
+                }}
+                sizes="190px"
+              />
+            </PreviewStage>
+          )
         ) : (
           pieces[zoom] && (
             <PreviewStage width="min(72vw, 21rem, 52dvh)" onClose={() => setZoom(null)}>

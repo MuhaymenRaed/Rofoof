@@ -3,6 +3,7 @@
 import { useCatalog } from "@/components/providers/store-provider";
 import { AddArea, AddTile, SizeToggle } from "@/components/special/builder-parts";
 import { SheetPreview, SheetThumb } from "@/components/special/pieces";
+import { SheetSave } from "@/components/special/sheet-save";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { Copy, Eye, Plus, Trash, X } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
@@ -126,15 +127,10 @@ export function SheetBuilder({
     onActive(Math.max(0, active - 1));
   }
 
-  const preview = (
-    <SheetPreview
-      key={sheet.id}
-      size={sheet.size}
-      designs={sheet.designs.map((d) => ({ src: previewOf(d.art), copies: d.copies }))}
-    />
-  );
+  const stickers = sheet.designs.map((d) => ({ src: previewOf(d.art), copies: d.copies }));
+  const preview = <SheetPreview key={sheet.id} size={sheet.size} designs={stickers} />;
   const action =
-    "tap inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2.5 text-xs font-bold text-ink-2 transition";
+    "tap inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2.5 text-xs font-bold text-ink-2 transition disabled:opacity-60";
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-start lg:gap-7">
@@ -282,6 +278,15 @@ export function SheetBuilder({
                 <Copy size={14} />
                 {t("special.duplicate")}
               </button>
+            )}
+            {!empty && (
+              // A sheet that has changed is another picture: never save the one before.
+              <SheetSave
+                key={`${sheet.size} ${stickers.map((d) => `${d.src}×${d.copies}`).join(" ")}`}
+                sheet={{ size: sheet.size, designs: stickers }}
+                name={`rofoof-sheet-${active + 1}`}
+                className={`${action} hover:border-[var(--c)] hover:text-[var(--c)]`}
+              />
             )}
             {sheets.length > 1 && (
               <button type="button" onClick={removeSheet} className={`${action} hover:border-red-500/60 hover:text-red-500`}>

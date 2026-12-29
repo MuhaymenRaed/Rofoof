@@ -1,4 +1,5 @@
 import type { DictKey } from "./i18n";
+import { isArtworkUrl } from "./media";
 
 /**
  * Special orders — the shop's custom products (docs/special-orders.sql).
@@ -116,7 +117,54 @@ export interface SpecialDesign {
   url: string;
   copies: number;
   size?: PieceSize;
+  /** a disc medal's other pictures (DISC_PARTS); `url` is its front */
+  back?: string;
+  disc?: string;
 }
+
+/**
+ * Where a disc medal takes a picture, in the order they are asked for: the front
+ * and the back of its case, then the disc inside for whoever wants one on it.
+ */
+export const DISC_PARTS = ["face", "back", "disc"] as const;
+export type DiscPart = (typeof DISC_PARTS)[number];
+
+export const DISC_PART_KEY: Record<DiscPart, DictKey> = {
+  face: "special.disc.face",
+  back: "special.disc.back",
+  disc: "special.disc.disc",
+};
+
+/** Every picture of one design, and the place it is for. Anything but a disc
+ *  medal has just the one. */
+export function designPictures(d: SpecialDesign): { part: DiscPart; url: string }[] {
+  return [
+    { part: "face", url: d.url },
+    ...(d.back ? [{ part: "back" as const, url: d.back }] : []),
+    ...(d.disc ? [{ part: "disc" as const, url: d.disc }] : []),
+  ];
+}
+
+/** Whether these are medals with a picture for each side. Disc medals ordered
+ *  before there was a back have one picture and are shown like any design. */
+export const hasDiscParts = (designs: SpecialDesign[]) => designs.some((d) => d.back || d.disc);
+
+/**
+ * A file name for every picture of a line, in the order designPictures() gives
+ * them: `02-x6` is the second design, six of it; `01-back-x2` the back of the
+ * first medal, two of it. ASCII, as names in a ZIP have to be (lib/zip.ts).
+ */
+export const pictureNames = (designs: SpecialDesign[]): string[] =>
+  designs.flatMap((d, i) =>
+    designPictures(d).map(({ part }, _, all) =>
+      [
+        String(i + 1).padStart(2, "0"),
+        ...(all.length > 1 ? [part === "face" ? "front" : part] : []),
+        ...(d.size ? [d.size] : []),
+        `x${d.copies}`,
+      ].join("-"),
+    ),
+  );
 
 export interface SpecialSheet {
   size: PieceSize;
@@ -235,9 +283,8 @@ export function specialLineTotal(line: SpecialCartLine, p: SpecialPricing | unde
  * one is large; where there is one, a size left on a design means nothing.
  */
 export const soldDesigns = (line: SpecialCartLine, p: Sized | undefined): SpecialDesign[] =>
-  (line.designs ?? []).map(({ url, copies, size }) => ({
-    url,
-    copies,
+  (line.designs ?? []).map(({ size, ...design }) => ({
+    ...design,
     ...(!p ? (size ? { size } : {}) : hasTwoSizes(p) ? { size: size ?? "large" } : {}),
   }));
 
@@ -263,6 +310,7 @@ export interface OrderItemSpec {
 }
 
 const isSize = (v: unknown): v is PieceSize => v === "large" || v === "small";
+const artwork = (v: unknown) => (typeof v === "string" && isArtworkUrl(v) ? v : null);
 
 /** Read a spec defensively: a malformed one is no spec, never a crash. */
 export function parseSpec(raw: unknown): OrderItemSpec | null {
@@ -273,10 +321,13 @@ export function parseSpec(raw: unknown): OrderItemSpec | null {
     .map((d): SpecialDesign | null => {
       const o = d as Record<string, unknown>;
       if (!o || typeof o.url !== "string") return null;
+      const [back, disc] = r.kind === "disc" ? [artwork(o.back), artwork(o.disc)] : [null, null];
       return {
         url: o.url,
         copies: typeof o.copies === "number" && o.copies > 0 ? o.copies : 1,
         ...(isSize(o.size) ? { size: o.size } : {}),
+        ...(back ? { back } : {}),
+        ...(disc ? { disc } : {}),
       };
     })
     .filter((d): d is SpecialDesign => d !== null);
@@ -392,10 +443,13 @@ function piecesSummary(
     .map((s) => ({ s, n: sumCopies(designs.filter((d) => d.size === s)) }))
     .filter((x) => x.n > 0);
   const rest = count - sized.reduce((n, x) => n + x.n, 0);
+  const discs = designs.filter((d) => d.disc).length;
   return [
     ...sized.map((x) => `${t(sizeKey(kind, x.s))} ×${x.n}`),
     ...(rest > 0 ? [`${rest} ${t("special.unit.pieces")}`] : []),
     ...(designs.length > 1 ? [`${designs.length} ${t("custom.designsCount")}`] : []),
+    // All of them, or how many of them.
+    ...(discs > 0 ? [`${discs < designs.length ? `${discs} ` : ""}${t("special.disc.printed")}`] : []),
   ].join(" · ");
 }
 

@@ -117,6 +117,22 @@ export function presetPeriod(preset: Preset): Period {
   }
 }
 
+/** The one-tap period that covers these same days, if there is one. */
+export const presetOf = (p: Period): Preset | null =>
+  PRESETS.find((id) => {
+    const quick = presetPeriod(id);
+    return quick.from === p.from && quick.to === p.to;
+  }) ?? null;
+
+/** The report opened on a period picked somewhere else, like the overview's. */
+export const reportHref = (p: Period) => `/dashboard/customers?from=${p.from}&to=${p.to}`;
+
+/** The period such an address asks for, up to today; null when it names none. */
+export function askedPeriod(from: unknown, to: unknown): Period | null {
+  const today = baghdadToday();
+  return isDay(from) && isDay(to) && from <= to && from <= today ? { from, to: to < today ? to : today } : null;
+}
+
 const PAGE_KEY: Record<string, DictKey> = {
   "/": "nav.home",
   "/store": "nav.store",

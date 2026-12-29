@@ -3,16 +3,26 @@
  * (components/sections/section-sound.tsx) and a product's own
  * (components/layout/product-sound.tsx).
  *
- * One audio element for the life of the app: iOS only lets an element play
+ * It has two decks, as a DJ does: what is playing carries on until the next
+ * track has really begun, however slow the line, and only then gives way to it.
+ * The deck that rests keeps the track it had, or loads the one that comes next,
+ * so going back and moving on are both answered at once.
+ *
+ * Two audio elements for the life of the app: iOS only lets an element play
  * unprompted after a tap has started it once, so a new element per page would
- * fall silent again on every page. It lives outside React for the same reason —
+ * fall silent again on every page. They live outside React for the same reason —
  * pages come and go, the music doesn't.
  */
 
 import { giveUpOnGain, learnVolume, levelOf, type Level } from "./loudness";
+import { savesData } from "./platform";
 
 /** localStorage: "off" once a customer has turned music off, on every page. */
 const PREF_KEY = "rofoof.sound";
+/** How long a track takes to give way, to another or to silence. */
+const FADE_MS = 350;
+/** Seconds to wait before a track the line broke off is asked for again. */
+const WAITS = [0, 1, 2, 4, 8, 15, 30, 60];
 
 export interface PlayerTrack {
   url: string;
@@ -26,112 +36,231 @@ export interface PlayerTrack {
  *  "replaced": stopped, or something else asked for, before it could begin. */
 type Outcome = "playing" | "blocked" | "failed" | "waiting" | "replaced";
 
-let audio: HTMLAudioElement | null = null;
-let level: Level | null = null;
+interface Deck {
+  el: HTMLAudioElement;
+  level: Level;
+  /** the file in it, "" for none */
+  url: string;
+  /** what it was last asked to play */
+  track: PlayerTrack | null;
+  /** from the moment it is heard until it stops */
+  live: boolean;
+  /** a tap has let go of it: see letGo() */
+  free: boolean;
+  /** ends the change of loudness under way */
+  still: () => void;
+}
+
+/** The deck with what should be playing, and the other one. */
+let main: Deck | null = null;
+let spare: Deck | null = null;
 /** What should be playing: a slow start that is no longer wanted stays silent. */
 let wanted = "";
 let now: PlayerTrack | null = null;
-let playing = false;
+/** The track to load as soon as a deck is free for it. */
+let next = "";
 let off: boolean | null = null;
 /** They pressed the button for music themselves, this visit. */
 let invited = false;
-let cancelFade = () => {};
 /** A product's window is open and playing over the page. */
 let front = false;
-/** The page's own music meanwhile, and where it had got to. */
-let behind: { track: PlayerTrack; at: number } | null = null;
-/** Where each background track was left, to carry on from there. */
+/** The page's own music meanwhile, and whether it carries on or begins. */
+let behind: { track: PlayerTrack; goOn: boolean } | null = null;
+/** Where each track was left, to carry on from there. */
 const places = new Map<string, number>();
-/** Loads the start of what comes next, so there is no gap before it. */
-let ahead: HTMLAudioElement | null = null;
+/** Files that wouldn't open: asked for past the browser's own copy from then on. */
+const refused = new Set<string>();
+/** How many of the waits are used up, and when the music last came back. */
+let used = 0;
+let mended = 0;
 const listeners = new Set<() => void>();
 const endings = new Set<(url: string) => void>();
 
 const notify = () => listeners.forEach((fn) => fn());
-function setPlaying(next: boolean) {
-  if (playing === next) return;
-  playing = next;
-  notify();
-}
+/** Heard, or only waiting for more of its file. */
+const sounds = (deck: Deck) => deck.live && !deck.el.paused;
 
-function element(): { el: HTMLAudioElement; level: Level } {
-  if (audio && level) return { el: audio, level };
+/** A new element for a deck. Whatever its last one still has to say is ignored. */
+function fit(deck: Deck): Deck {
   const el = new Audio();
-  audio = el;
-  level = levelOf(el);
   // Not a byte of music until it is wanted.
   el.preload = "none";
-  el.addEventListener("playing", () => setPlaying(true));
-  for (const ev of ["pause", "ended", "error"]) el.addEventListener(ev, () => audio === el && setPlaying(false));
-  el.addEventListener("ended", () => endings.forEach((fn) => fn(el.src)));
-  // Safari: play along with whatever the customer is already listening to, and
-  // respect the phone's silent switch.
-  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-  if (session) session.type = "ambient";
-  return { el, level };
+  const turn = (live: boolean) => () => {
+    if (deck.el !== el) return;
+    deck.live = live;
+    deck.free ||= live;
+    notify();
+  };
+  el.addEventListener("playing", turn(true));
+  for (const ev of ["pause", "ended", "error", "emptied"]) el.addEventListener(ev, turn(false));
+  el.addEventListener("ended", () => {
+    // A product's own track is no business of the page's.
+    if (deck.el === el && deck === main && !front) endings.forEach((fn) => fn(deck.url));
+  });
+  el.addEventListener("error", () => {
+    if (deck.el !== el) return;
+    const { url, track } = deck;
+    // Of no use as it is: whoever wants the track next loads it again.
+    deck.url = "";
+    // The line gave out under it. One that never opened is start()'s to deal with.
+    if (el.paused || el.error?.code !== MediaError.MEDIA_ERR_NETWORK) return;
+    places.set(url, el.currentTime);
+    if (deck === main && wanted === url && track) void carryOn(track);
+  });
+  return Object.assign(deck, { el, level: levelOf(el), url: "", track: null, live: false, free: false });
 }
 
-function fadeTo(to: number, ms: number, done?: () => void) {
-  cancelFade();
-  const l = level;
-  if (!l) return;
-  const from = l.get();
+function pair(): [Deck, Deck] {
+  if (!main || !spare) {
+    main = fit({ still: () => {} } as Deck);
+    spare = fit({ still: () => {} } as Deck);
+    // Safari: play along with whatever the customer is already listening to, and
+    // respect the phone's silent switch.
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = "ambient";
+  }
+  return [main, spare];
+}
+
+function fade(deck: Deck, to: number, ms: number, done?: () => void) {
+  deck.still();
+  const { level } = deck;
+  const from = level.get();
   const begun = performance.now();
   const id = window.setInterval(() => {
     const k = Math.min(1, (performance.now() - begun) / ms);
-    l.set(from + (to - from) * k);
+    level.set(from + (to - from) * k);
     if (k < 1) return;
     window.clearInterval(id);
     done?.();
   }, 20);
-  cancelFade = () => window.clearInterval(id);
+  deck.still = () => window.clearInterval(id);
 }
 
-/** Background music picks up where it was left; an opening starts at its start. */
-function leave() {
-  if (audio && now?.loop && audio.src === now.url) places.set(now.url, audio.currentTime);
+/** Stop a deck where it is. It keeps its file, to carry on from there. */
+function rest(deck: Deck) {
+  deck.still();
+  // One that was only loaded ahead stands at its start: no reason to forget
+  // where it was really left.
+  if (deck.url && deck.el.currentTime > 0) places.set(deck.url, deck.el.currentTime);
+  deck.el.pause();
 }
 
-async function start(track: PlayerTrack, at?: number): Promise<Outcome> {
+/** Let what a deck plays die away. One that hasn't begun yet just doesn't. */
+function hush(deck: Deck) {
+  if (!sounds(deck)) return rest(deck);
+  fade(deck, 0, FADE_MS, () => {
+    rest(deck);
+    loadNext();
+  });
+}
+
+/**
+ * Put a file in a deck. Only its beginning is fetched until it plays: 0.1 MB in
+ * Chrome, enough to answer a press at once. Left to itself ("auto") Chrome takes
+ * 2.6 MB of a track that may never be heard, while the photos wait.
+ */
+function load(deck: Deck, url: string) {
+  rest(deck);
+  // Before the file: an iPhone's sound is led through a gain, which must be
+  // allowed to read it.
+  deck.level.prepare();
+  deck.el.preload = "metadata";
+  deck.el.src = refused.has(url) ? `${url}?retry=1` : url;
+  deck.url = url;
+}
+
+/** The start of what comes next, so there is no gap before it. */
+function loadNext() {
+  if (!next || !main || !spare?.el.paused) return;
+  const url = next;
+  next = "";
+  if (main.url !== url && spare.url !== url) load(spare, url);
+}
+
+/**
+ * Safari lets a page start an element by itself only once a tap has started it,
+ * each element separately. So the tap that starts the first track touches the
+ * other deck as well, which makes no sound of it.
+ */
+function letGo(deck: Deck) {
+  if (deck.free || !deck.el.paused || navigator.userActivation?.isActive === false) return;
+  // An older Safari doesn't say whether this is a tap at all: then again next time.
+  deck.free = !!navigator.userActivation;
+  if (!deck.url) {
+    deck.el.load();
+    return;
+  }
+  deck.el.play().catch(() => {});
+  deck.el.pause();
+}
+
+/** Play a track. `goOn`: from where it stopped, even one that starts over. */
+async function start(track: PlayerTrack, goOn = false): Promise<Outcome> {
   const { url, loop, title } = track;
-  const loud = track.volume / 100;
   wanted = url;
-  const { el, level: l } = element();
-  l.wake();
-  if (el.src === url && !el.paused) {
-    // Already on, perhaps on its way out: bring it back rather than restart.
-    now = track;
-    el.loop = loop;
-    fadeTo(loud, 300);
-    return "playing";
-  }
-  leave();
   now = track;
-  cancelFade();
-  if (el.src !== url) {
-    l.prepare();
-    el.src = url;
-    at ??= loop ? places.get(url) : 0;
+  next = "";
+  const both = pair();
+  // The deck that has the file; else one with nothing to lose, else a silent one;
+  // with both in use, the one on its way out.
+  const deck =
+    both.find((d) => d.url === url) ?? both.find((d) => !d.url) ?? both.find((d) => !sounds(d)) ?? both[1];
+  const other = deck === both[0] ? both[1] : both[0];
+  [main, spare] = [deck, other];
+
+  letGo(other);
+  // Whatever was about to begin there isn't wanted any more.
+  if (!sounds(other)) rest(other);
+  deck.still();
+  deck.level.wake();
+  if (deck.url !== url) load(deck, url);
+  const on = sounds(deck);
+  if (!on) {
+    deck.level.set(0);
+    // Background music picks up where it was left; a greeting starts at its start.
+    const place = loop || goOn ? (places.get(url) ?? 0) : 0;
+    if (Math.abs(deck.el.currentTime - place) > 0.5) deck.el.currentTime = place;
   }
-  if (at) el.currentTime = at;
-  el.loop = loop;
-  l.set(0);
+  deck.track = track;
+  deck.el.loop = loop;
+
   try {
-    await el.play();
+    await deck.el.play();
   } catch (e) {
-    if (wanted !== url) return "replaced";
-    if (e instanceof DOMException && e.name === "NotAllowedError") return "blocked";
+    const why = e instanceof DOMException ? e.name : "";
+    // Another was asked for, or the shop went into the background meanwhile.
+    if (wanted !== url || main !== deck || why === "AbortError") return "replaced";
+    if (why === "NotAllowedError") {
+      if (!sounds(other)) return "blocked";
+      // Safari, and no tap has reached this deck: the one that is playing may
+      // change its file, so it takes this one over.
+      deck.url = "";
+      load(other, url);
+      return start(track, goOn);
+    }
     // An iPhone that won't take the file through a gain still plays it plainly.
-    if (l.led()) {
+    if (deck.level.led()) {
       giveUpOnGain();
-      el.removeAttribute("src");
-      audio = level = null;
-      return start(track, at);
+      fit(deck);
+      return start(track, goOn);
+    }
+    deck.url = "";
+    // Edge may refuse a track it already has the beginning of. Once more, afresh.
+    if (!refused.has(url)) {
+      refused.add(url);
+      return start(track, goOn);
+    }
+    // What was on stays on.
+    if (sounds(other) && other.track) {
+      [main, spare] = [other, deck];
+      wanted = other.url;
+      now = other.track;
     }
     return "failed";
   }
   // Whoever stopped it, or asked for another, is already seeing to that.
-  if (wanted !== url) return "replaced";
+  if (wanted !== url || main !== deck) return "replaced";
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: title || "رفوف",
@@ -139,17 +268,56 @@ async function start(track: PlayerTrack, at?: number): Promise<Outcome> {
       artwork: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }],
     });
   }
-  // An opening is a greeting: it begins at once. Background music eases in.
-  fadeTo(loud, loop ? 900 : 80);
+  // Over other music it comes in as that goes; out of silence background music
+  // eases in, and an opening, being a greeting, begins at once.
+  fade(deck, track.volume / 100, on || sounds(other) ? FADE_MS : loop ? 700 : 80);
+  hush(other);
+  loadNext();
   return "playing";
 }
 
+/** This long, or until the phone says the connection is back. */
+function untilTheLineIsBack(seconds: number): Promise<void> {
+  return new Promise((done) => {
+    const end = () => {
+      window.clearTimeout(id);
+      window.removeEventListener("online", end);
+      done();
+    };
+    const id = window.setTimeout(end, seconds * 1000);
+    window.addEventListener("online", end);
+  });
+}
+
+/**
+ * Play on from where the line broke a track off. A browser gives a file up after
+ * a while and leaves silence; this asks again, less and less often, until the
+ * music is back or something else is wanted.
+ */
+async function carryOn(track: PlayerTrack) {
+  // Broken off again at once is still the same trouble.
+  if (performance.now() - mended > 30_000) used = 0;
+  while (used < WAITS.length) {
+    await untilTheLineIsBack(WAITS[used++]);
+    // In the background it waits for them to come back: see resume().
+    if (wanted !== track.url || document.hidden) return;
+    if ((await start(track, true)) === "failed") continue;
+    mended = performance.now();
+    return;
+  }
+}
+
+/** Play what was asked for. If nobody answers at all, it begins once the line is back. */
+async function ask(track: PlayerTrack): Promise<Outcome> {
+  const result = await start(track);
+  // A host that does answer means the file itself is no good: asking again won't help.
+  if (result === "failed") void fetch(track.url, { method: "HEAD", mode: "no-cors" }).catch(() => carryOn(track));
+  return result;
+}
+
 function silence() {
-  wanted = "";
-  if (!audio || audio.paused) return;
-  const el = audio;
-  leave();
-  fadeTo(0, 350, () => el.pause());
+  wanted = next = "";
+  for (const deck of [main, spare]) if (deck) hush(deck);
 }
 
 export const player = {
@@ -159,11 +327,13 @@ export const player = {
       listeners.delete(fn);
     };
   },
-  isPlaying: () => playing,
+  /** Whether there is music; with an address, whether it is that track's. */
+  isPlaying: (url?: string): boolean =>
+    url === undefined ? !!main?.live || !!spare?.live : !!main?.live && main.url === url,
   /** Whether this very track is on, or about to be. A file that failed to load
    *  after play() leaves the element neither paused nor playing. */
-  isOn: (url: string) => wanted === url && !!audio && !audio.paused && !audio.error,
-  /** Told the address of each track that plays to its end. */
+  isOn: (url: string): boolean => wanted === url && main?.url === url && !main.el.paused && !main.el.error,
+  /** Told the address of each of the page's tracks that plays to its end. */
   onEnded(fn: (url: string) => void) {
     endings.add(fn);
     return () => {
@@ -194,33 +364,33 @@ export const player = {
   },
   /** Whether this visitor asked their phone to spare their data, and hasn't
    *  asked for music since. */
-  isSparing: () =>
-    !invited && !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData,
+  isSparing: () => !invited && savesData(),
 
   /* ------------------------------ the page's ------------------------------ */
 
-  /** Load a track now, so the tap that may start it is answered at once. */
+  /** Load the start of a track now, so the tap that may play it is answered at once. */
   async warm(url: string) {
     await learnVolume();
-    if (audio?.src) return;
-    const { el, level: l } = element();
-    l.prepare();
-    el.preload = "auto";
-    el.src = url;
+    const [deck] = pair();
+    if (!deck.url) load(deck, url);
   },
-  /** Load the start of the track that follows this one. */
+  /** Load the start of the track that follows this one, once there is a deck for it. */
   warmNext(url: string) {
-    if (ahead?.src === url || audio?.src === url) return;
-    ahead = new Audio();
-    ahead.preload = "auto";
-    ahead.src = url;
+    next = url;
+    loadNext();
+  },
+  /** The same for one they may well pick, if a deck is empty. */
+  warmMaybe(url: string) {
+    const both = pair();
+    const deck = both.find((d) => !d.url);
+    if (deck && both.every((d) => d.url !== url)) load(deck, url);
   },
   async play(track: PlayerTrack): Promise<Outcome> {
     if (front) {
-      behind = { track, at: 0 };
+      behind = { track, goOn: false };
       return "waiting";
     }
-    return start(track);
+    return ask(track);
   },
   stop() {
     if (front) behind = null;
@@ -230,9 +400,9 @@ export const player = {
   /* ----------------------- a product's, over the page's ---------------------- */
 
   async playOver(track: PlayerTrack): Promise<Outcome> {
-    if (!front && audio && !audio.paused && now) behind = { track: now, at: audio.currentTime };
+    if (!front) behind = wanted && now && main && !main.el.paused ? { track: now, goOn: true } : null;
     front = true;
-    return start(track);
+    return ask(track);
   },
   /** The product's track stops; the page's stays waiting for the window to close. */
   silence,
@@ -240,20 +410,21 @@ export const player = {
   giveBack() {
     if (!front) return;
     front = false;
-    const next = behind;
+    const back = behind;
     behind = null;
-    if (next && !player.isOff()) void start(next.track, next.at);
-    else silence();
+    // The window's own goes with it, however long the page's takes to come.
+    silence();
+    if (back && !player.isOff()) void start(back.track, back.goOn);
   },
 
   /** Paused while the shop is in the background; true if there was music. */
   hold(): boolean {
-    if (!audio || audio.paused) return false;
-    audio.pause();
-    return true;
+    const on = !!main && !main.el.paused;
+    for (const deck of [main, spare]) if (deck) rest(deck);
+    return on;
   },
-  resume() {
-    level?.wake();
-    audio?.play().catch(() => {});
+  async resume() {
+    const track = wanted ? now : null;
+    if (track && (await start(track, true)) === "failed") void carryOn(track);
   },
 };

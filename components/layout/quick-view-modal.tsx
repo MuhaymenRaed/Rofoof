@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import {
@@ -13,14 +13,12 @@ import {
   Plus,
   Tag,
   Gift,
-  ChevronEnd,
-  Search,
 } from "@/components/icons";
+import { ProductPhotos } from "@/components/layout/product-photos";
 import { ProductSound } from "@/components/layout/product-sound";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { PriceLadder } from "@/components/ui/price-ladder";
 import { Lightbox } from "@/components/ui/lightbox";
-import { tintedBlurDataUrl } from "@/components/ui/product-media";
 import { RetryImage } from "@/components/ui/retry-image";
 import { Countdown } from "@/components/ui/countdown";
 import { formatPrice } from "@/lib/format";
@@ -46,6 +44,14 @@ import { uploadImagePair } from "@/lib/upload-image";
 import type { DictKey } from "@/lib/i18n";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
+
+/** Room for the picture beside the details rather than above them: Tailwind's `md`. */
+const WIDE = "(min-width: 48rem)";
+const watchWide = (tell: () => void) => {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener("change", tell);
+  return () => query.removeEventListener("change", tell);
+};
 
 export function QuickViewModal() {
   const { quickView, closeQuickView } = useStore();
@@ -112,7 +118,10 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
   const [uploadingCustom, setUploadingCustom] = useState(false);
   const [customError, setCustomError] = useState<DictKey | null>(null);
   const [galleryIndex, setGalleryIndex] = useState(0);
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [zoomed, setZoomed] = useState(false);
+  // Which of the two places the pictures go in. Only that one is drawn: a hidden
+  // copy would still download them.
+  const wide = useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches, () => false);
 
   const name = lang === "ar" ? product.nameAr : product.nameEn;
   const sub = lang === "ar" ? product.subAr : product.subEn;
@@ -239,11 +248,26 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
         ? { rungs: product.tiers, count: qty, pooled: false }
         : null;
 
-  // Left media: the previewed package item, or the gallery image.
-  const previewItem = isPackage ? product.items.find((it) => it.id === previewId) : undefined;
-  const mainImage = isPackage
-    ? previewItem?.imageUrl ?? product.items[0].imageUrl
-    : product.images[galleryIndex] ?? product.images[0];
+  // The pictures to look through: a package's designs, or the product's own. In a
+  // package, looking at a design doesn't pick it; the grid does.
+  const designs = isPackage ? product.items.filter((it) => it.imageUrl) : [];
+  const photos = isPackage ? designs.map((it) => it.imageUrl) : product.images;
+  const photoIndex = Math.min(
+    Math.max(0, isPackage ? designs.findIndex((it) => it.id === previewId) : galleryIndex),
+    Math.max(0, photos.length - 1),
+  );
+  const showPhoto = (i: number) => (isPackage ? setPreviewId(designs[i].id) : setGalleryIndex(i));
+  const pictures = (sizes: string) => (
+    <ProductPhotos
+      product={product}
+      name={name}
+      images={photos}
+      index={photoIndex}
+      onIndex={showPhoto}
+      onOpen={() => setZoomed(true)}
+      sizes={sizes}
+    />
+  );
 
   function setItemQty(itemId: string, next: number) {
     // The picker is a toggle now, so this only ever gets 0 or 1 — but the cap
@@ -316,25 +340,6 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
     }, 550);
   }
 
-  const galleryThumbs = !isPackage && product.images.length > 1;
-
-  // Images the lightbox can page through: the package designs, or the gallery.
-  const viewerImages = isPackage
-    ? product.items.map((it) => it.imageUrl).filter(Boolean)
-    : product.images;
-
-  /** Move through the gallery with wrap-around (arrow controls). */
-  function stepGallery(delta: number) {
-    const n = product.images.length;
-    if (n > 1) setGalleryIndex((i) => (i + delta + n) % n);
-  }
-
-  function openViewer(src: string | undefined) {
-    if (!src) return;
-    const i = viewerImages.indexOf(src);
-    setLightboxIndex(i >= 0 ? i : 0);
-  }
-
   return (
     <div
       role="dialog"
@@ -360,58 +365,13 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
         style={{ background: "color-mix(in srgb, var(--c) 14%, var(--surface))" }}
       >
         <span className="absolute inset-y-0 start-0 z-10 w-1" style={{ background: "var(--c)" }} />
-        {mainImage ? (
-          <button
-            type="button"
-            onClick={() => openViewer(mainImage)}
-            aria-label={name}
-            className="tap absolute inset-0 cursor-zoom-in"
-          >
-            <RetryImage
-              // Keyed on the image itself, so stepping the gallery remounts the
-              // element and the new frame fades up instead of snapping. Nothing
-              // animates out: the outgoing frame is simply replaced, which
-              // avoids holding two decoded photos on screen at once — the sort
-              // of thing that stutters on the phones this shop is used on.
-              key={mainImage}
-              src={mainImage}
-              alt={name}
-              fill
-              sizes="384px"
-              // Eager, but no preload hint: this only renders once the modal is
-              // already open, so a hint injected at that moment races the <img>
-              // beside it and Chrome reports it unused. (`priority` is also
-              // deprecated in Next 16.)
-              loading="eager"
-              placeholder="blur"
-              blurDataURL={tintedBlurDataUrl(product.color)}
-              className="animate-fade-through object-contain"
-              fallback={<span className="grid h-full w-full place-items-center text-[120px]">{product.emoji}</span>}
-            />
-          </button>
+        {photos.length > 0 ? (
+          wide && pictures("384px")
         ) : (
           <span className="text-[120px] drop-shadow-sm">{product.emoji}</span>
         )}
-        {/* Same affordance as the phone: the photo says it opens. */}
-        {mainImage && (
-          <span className="pointer-events-none absolute bottom-3 end-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-ink/90 px-2.5 py-1.5 text-[11px] font-bold text-surface backdrop-blur-[2px]">
-            <Search size={12} />
-            {t("product.tapToExpandShort")}
-          </span>
-        )}
-        {galleryThumbs && (
-          <>
-            <GalleryArrow side="start" onClick={() => stepGallery(-1)} label={t("aria.prev")} />
-            <GalleryArrow side="end" onClick={() => stepGallery(1)} label={t("aria.next")} />
-            <GalleryDots
-              count={product.images.length}
-              index={galleryIndex}
-              onIndex={setGalleryIndex}
-            />
-          </>
-        )}
         {soldOut && (
-          <span className="absolute bottom-5 z-20 rounded-full bg-ink px-4 py-2 text-xs font-bold text-surface">
+          <span className="absolute bottom-12 z-20 rounded-full bg-ink px-4 py-2 text-xs font-bold text-surface">
             {t("badge.soldout")}
           </span>
         )}
@@ -430,9 +390,11 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
       {/* Details */}
       {/* pb-0: the bottom padding belongs to the sticky action bar at the end
           of this panel, so the bar can sit flush against the panel's edge. */}
-      <div className="flex max-h-[88vh] flex-col overflow-y-auto p-6 pb-0">
+      {/* overscroll-x: a swipe that begins just beside the picture mustn't be
+          taken for the browser's "back", which is the same push in Arabic. */}
+      <div className="flex max-h-[88vh] flex-col overflow-y-auto overscroll-x-contain p-6 pb-0">
         {/* mobile media */}
-        {mainImage ? (
+        {photos.length > 0 ? (
           <div className="mb-4 md:hidden">
             {/* Sized against the VIEWPORT, not a fixed step.
                 A flat h-44 (176px) was the same slab on a 667px iPhone SE and
@@ -442,47 +404,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                 height, never so tall it pushes everything else out of reach.
                 The price and the add button no longer depend on that anyway —
                 they are pinned to the bottom of this panel. */}
-            <div className="relative h-[38vh] max-h-72 min-h-44 overflow-hidden rounded-2xl">
-              <button
-                type="button"
-                onClick={() => openViewer(mainImage)}
-                aria-label={name}
-                className="tap absolute inset-0 cursor-zoom-in"
-              >
-                <RetryImage
-                  key={mainImage}
-                  src={mainImage}
-                  alt={name}
-                  fill
-                  sizes="100vw"
-                  loading="eager"
-                  placeholder="blur"
-                  blurDataURL={tintedBlurDataUrl(product.color)}
-                  className="animate-fade-through object-contain"
-                  fallback={<span className="grid h-full w-full place-items-center text-6xl">{product.emoji}</span>}
-                />
-              </button>
-              {galleryThumbs && (
-                <>
-                  <GalleryArrow side="start" onClick={() => stepGallery(-1)} label={t("aria.prev")} />
-                  <GalleryArrow side="end" onClick={() => stepGallery(1)} label={t("aria.next")} />
-                  <GalleryDots
-                    count={product.images.length}
-                    index={galleryIndex}
-                    onIndex={setGalleryIndex}
-                  />
-                </>
-              )}
-              {/* Says the photo opens, ON the photo.
-                  This used to be a line of grey text under the title, which is
-                  the one place nobody looks when they are looking AT a picture.
-                  `pointer-events-none` and placed after the button, so it sits
-                  on top visually while the tap still goes through to it. */}
-              <span className="pointer-events-none absolute bottom-2 end-2 inline-flex items-center gap-1.5 rounded-full bg-ink/90 px-2.5 py-1.5 text-[11px] font-bold text-surface backdrop-blur-[2px]">
-                <Search size={12} />
-                {t("product.tapToExpandShort")}
-              </span>
-            </div>
+            <div className="relative h-[38vh] max-h-72 min-h-44 overflow-hidden rounded-2xl">{!wide && pictures("100vw")}</div>
           </div>
         ) : (
           <div
@@ -500,10 +422,6 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
             <ProductSound url={product.musicUrl} title={product.musicTitle} volume={product.musicVolume} />
           </div>
         )}
-        {/* The "tap to expand" hint moved onto the photo itself — see the
-            badge in the media blocks above. A line of text under the title was
-            both easy to miss and a row of vertical space this panel needs. */}
-
         {/* Live offer notes */}
         {(flash || bundle || sale.active) && (
           <div className="mt-3 space-y-1.5">
@@ -752,7 +670,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
             would stick 24px up from the bottom edge and leave a strip of
             scrolling content showing underneath it.
             --------------------------------------------------------------- */}
-        <div className="sticky bottom-0 z-10 -mx-6 mt-5 border-t border-line-2 bg-surface/95 px-6 pb-6 pt-4 backdrop-blur">
+        <div className="sticky bottom-0 z-10 -mx-6 mt-5 border-t border-line-2 bg-surface/95 px-6 pb-6 pt-4 backdrop-blur max-[359px]:px-4">
           {/* Price */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <span className="text-2xl font-black" style={{ color: "var(--c)" }}>
@@ -783,8 +701,8 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
             </p>
           )}
 
-          {/* Actions */}
-          <div className="mt-3 flex items-center gap-3">
+          {/* Actions, on one line down to the narrowest phones */}
+          <div className="mt-3 flex items-center gap-2 min-[380px]:gap-3">
             <button
               type="button"
               onClick={() => toggleWish(product.id)}
@@ -812,17 +730,17 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
               type="button"
               onClick={handleAdd}
               disabled={!canAdd || uploadingCustom}
-              className="tap cta flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-brand px-5 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:bg-ink-3"
+              className="tap cta flex h-12 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-brand px-1 text-[13px] font-bold text-white transition disabled:cursor-not-allowed disabled:bg-ink-3 min-[380px]:gap-2 min-[380px]:px-2 min-[380px]:text-sm sm:px-5"
             >
               {soldOut ? (
                 t("product.soldout")
               ) : added ? (
                 <>
-                  <Check size={18} /> {t("product.added")}
+                  <Check size={18} className="max-[359px]:hidden" /> {t("product.added")}
                 </>
               ) : (
                 <>
-                  <Cart size={18} /> {t("product.add")}
+                  <Cart size={18} className="max-[359px]:hidden" /> {t("product.add")}
                 </>
               )}
             </button>
@@ -830,72 +748,11 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
         </div>
       </div>
 
-      {lightboxIndex !== null && (
-        <Lightbox
-          images={viewerImages}
-          index={lightboxIndex}
-          onIndex={setLightboxIndex}
-          onClose={() => setLightboxIndex(null)}
-          alt={name}
-        />
+      {/* It moves this window's own pictures, so closing it leaves the one that
+          was being looked at. */}
+      {zoomed && photos.length > 0 && (
+        <Lightbox images={photos} index={photoIndex} onIndex={showPhoto} onClose={() => setZoomed(false)} alt={name} />
       )}
-    </div>
-  );
-}
-
-/**
- * Gallery arrow. Always visible (never hover-only) and sized for a thumb —
- * paging with arrows beats a thumbnail strip on a phone.
- */
-function GalleryArrow({
-  side,
-  onClick,
-  label,
-}: {
-  side: "start" | "end";
-  onClick: () => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className={`tap absolute top-1/2 z-20 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/70 ${
-        side === "start" ? "start-2" : "end-2"
-      }`}
-    >
-      <span className={side === "start" ? "ltr:rotate-180" : "rtl:rotate-180"}>
-        <ChevronEnd size={18} />
-      </span>
-    </button>
-  );
-}
-
-/** Position indicator; tapping a dot jumps straight to that image. */
-function GalleryDots({
-  count,
-  index,
-  onIndex,
-}: {
-  count: number;
-  index: number;
-  onIndex: (i: number) => void;
-}) {
-  return (
-    <div className="absolute inset-x-0 bottom-2 z-20 flex justify-center gap-1.5">
-      {Array.from({ length: count }).map((_, i) => (
-        <button
-          key={i}
-          type="button"
-          onClick={() => onIndex(i)}
-          aria-label={`${i + 1}`}
-          aria-current={i === index}
-          className={`tap h-1.5 rounded-full transition-all ${
-            i === index ? "w-4 bg-white" : "w-1.5 bg-white/55 hover:bg-white/80"
-          }`}
-        />
-      ))}
     </div>
   );
 }

@@ -6,10 +6,16 @@ import { PickFile, RemoveButton } from "@/components/dashboard/pick-file";
 import { Sound } from "@/components/icons";
 import { learnVolume, levelOf, type Level } from "@/lib/loudness";
 import { DEFAULT_VOLUME, MIN_VOLUME } from "@/lib/sections";
-import { uploadAudio } from "@/lib/upload-audio";
+import { uploadAudio, type AudioStep } from "@/lib/upload-audio";
 
 /** Past this, a track is worth a word about the connections it will play over. */
 const BIG_AUDIO_MB = 3;
+
+const NOTE_INK = {
+  bad: "text-red-500",
+  care: "text-amber-700 dark:text-amber-400",
+  good: "text-emerald-700 dark:text-emerald-400",
+};
 
 export interface Track {
   url: string;
@@ -48,8 +54,8 @@ function Preview({ url, volume }: { url: string; volume: number }) {
 }
 
 /**
- * One mp3: choose it, watch it upload, hear it, set how loud it plays, name it,
- * replace it, remove it. For the home page's two tracks, a section's music and a
+ * One mp3: choose it, watch it get lighter and go up, hear it, set how loud it
+ * plays, name it, replace it, remove it. For the home page's two tracks, a section's music and a
  * product's. The caller keeps the track; this only makes one.
  */
 export function AudioField({
@@ -73,28 +79,37 @@ export function AudioField({
   onBusy?: (busy: boolean) => void;
 }) {
   const { t } = useCatalog();
-  /** 0–1 while a track is on its way up */
-  const [progress, setProgress] = useState<number | null>(null);
-  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
-  const uploading = progress !== null;
+  /** while a track is being stored: what it is at, and how far along (0–1) */
+  const [work, setWork] = useState<{ step: AudioStep; done: number } | null>(null);
+  const [note, setNote] = useState<{ text: string; tone: "bad" | "care" | "good" } | null>(null);
 
   async function pick(file: File) {
     setNote(null);
-    setProgress(0);
+    setWork({ step: "shrink", done: 0 });
     onBusy?.(true);
-    const res = await uploadAudio(file, setProgress).catch(
+    const res = await uploadAudio(file, (step, done) => setWork({ step, done })).catch(
       () => ({ ok: false, error: "upload_failed" }) as const,
     );
-    setProgress(null);
+    setWork(null);
     onBusy?.(false);
     if (!res.ok) {
-      setNote({ text: t(res.error === "bad_audio" ? "dash.sections.badAudio" : "dash.sections.audioFailed"), bad: true });
+      setNote({
+        text: t(res.error === "bad_audio" ? "dash.sections.badAudio" : "dash.sections.audioFailed"),
+        tone: "bad",
+      });
       return;
     }
     onTrack(res.url);
-    const mb = file.size / 1024 / 1024;
-    if (mb > BIG_AUDIO_MB) setNote({ text: t("dash.sections.audioBig").replace("{n}", mb.toFixed(1)), bad: false });
+    const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
+    const saved = res.bytes < file.size * 0.95;
+    const parts = [
+      ...(saved ? [t("dash.sections.audioShrunk").replace("{a}", mb(file.size)).replace("{b}", mb(res.bytes))] : []),
+      ...(res.bytes > BIG_AUDIO_MB * 1024 * 1024 ? [t("dash.sections.audioBig").replace("{n}", mb(res.bytes))] : []),
+    ];
+    if (parts.length > 0) setNote({ text: parts.join(" "), tone: saved ? "good" : "care" });
   }
+
+  const doing = t(work?.step === "shrink" ? "dash.sections.shrinking" : "dash.sections.uploading");
 
   return (
     <div className="space-y-3">
@@ -127,22 +142,22 @@ export function AudioField({
         </>
       )}
 
-      {uploading ? (
+      {work ? (
         <div className="flex items-center gap-3">
           <span className="text-[11px] font-bold tabular-nums text-ink-2">
-            {t("dash.sections.uploading")} {Math.round(progress * 100)}%
+            {doing} {Math.round(work.done * 100)}%
           </span>
           <span
             role="progressbar"
-            aria-label={t("dash.sections.uploading")}
+            aria-label={doing}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={Math.round(progress * 100)}
+            aria-valuenow={Math.round(work.done * 100)}
             className="h-2 min-w-24 flex-1 overflow-hidden rounded-full bg-surface-3"
           >
             <span
               className="block h-full origin-left rounded-full bg-brand transition-transform duration-200 rtl:origin-right"
-              style={{ transform: `scaleX(${progress})` }}
+              style={{ transform: `scaleX(${work.done})` }}
             />
           </span>
         </div>
@@ -167,8 +182,8 @@ export function AudioField({
       )}
       {note && (
         <p
-          role={note.bad ? "alert" : "status"}
-          className={`text-[11px] font-bold ${note.bad ? "text-red-500" : "text-amber-700 dark:text-amber-400"}`}
+          role={note.tone === "bad" ? "alert" : "status"}
+          className={`text-[11px] font-bold leading-relaxed ${NOTE_INK[note.tone]}`}
         >
           {note.text}
         </p>

@@ -8,7 +8,7 @@ import { usePush, useWho } from "@/components/layout/push-prompt";
 import { Bell, Check, X } from "@/components/icons";
 import type { DictKey } from "@/lib/i18n";
 import { isAndroid, isIos, isStandalone } from "@/lib/platform";
-import { closePushWindow, enablePush } from "@/lib/push-client";
+import { closePushWindow, enablePush, preparePush } from "@/lib/push-client";
 
 const INSTALL: DictKey[] = ["pwa.iosStep1", "pwa.iosStep2", "pwa.iosStep3", "push.install.step4"];
 
@@ -61,10 +61,10 @@ function Steps({ steps }: { steps: DictKey[] }) {
  */
 export function PushWindow() {
   const { t } = useCatalog();
-  const { view } = usePush();
+  const { view, trouble } = usePush();
   const who = useWho();
   const box = useRef<HTMLElement>(null);
-  const [state, setState] = useState<"idle" | "working" | "failed">("idle");
+  const [working, setWorking] = useState(false);
   const close = useCallback(() => closePushWindow(), []);
 
   useEffect(() => {
@@ -78,6 +78,8 @@ export function PushWindow() {
     };
   }, [close]);
 
+  useEffect(() => preparePush(), []);
+
   // It worked: say so, then get out of the way.
   const done = view === "on";
   useEffect(() => {
@@ -87,10 +89,9 @@ export function PushWindow() {
   }, [done, close]);
 
   async function enable() {
-    setState("working");
-    const result = await enablePush(who);
-    if (result === "later") close();
-    setState(result === "failed" ? "failed" : "idle");
+    setWorking(true);
+    await enablePush(who);
+    setWorking(false);
   }
 
   const words: Record<"on" | "install" | "blocked" | "ask", { title: DictKey; body: DictKey }> = {
@@ -140,18 +141,25 @@ export function PushWindow() {
               <Sample title="push.shipped.title" body="push.shipped.body" />
               <Sample title="section.fresh" body="notif.newBody" />
             </div>
-            {state === "failed" && (
-              <p role="alert" className="mt-4 rounded-xl bg-red-500/10 px-3 py-2.5 text-xs font-bold leading-relaxed text-red-600 dark:text-red-400">
-                {t("push.failed")}
+            {trouble && !working && (
+              <p
+                role="alert"
+                className={`mt-4 rounded-xl px-3 py-2.5 text-xs font-bold leading-relaxed ${
+                  trouble === "failed"
+                    ? "bg-red-500/10 text-red-600 dark:text-red-400"
+                    : "bg-amber-500/12 text-amber-800 dark:text-amber-300"
+                }`}
+              >
+                {t(`push.${trouble}`)}
               </p>
             )}
             <button
               type="button"
               onClick={enable}
-              disabled={state === "working"}
+              disabled={working}
               className="tap cta mt-5 w-full rounded-2xl bg-brand py-4 text-[15px] font-extrabold text-white transition disabled:opacity-70"
             >
-              {t(state === "working" ? "push.working" : "push.enable")}
+              {t(working ? "push.working" : "push.enable")}
             </button>
             <p className="mt-2.5 text-[11px] font-semibold text-ink-3">{t("push.allow")}</p>
           </>

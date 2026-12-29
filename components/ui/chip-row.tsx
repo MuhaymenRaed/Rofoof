@@ -36,6 +36,7 @@ export function ChipRow({
   onClear,
   onPart,
   onWhole,
+  onList,
   style,
 }: {
   /** says what the row is about, above it */
@@ -51,6 +52,8 @@ export function ChipRow({
   onPart?: (code: string) => void;
   /** "all" in a chip's own list */
   onWhole?: (chip: string) => void;
+  /** a chip's list has opened, with these parts in it */
+  onList?: (parts: string[]) => void;
   style?: React.CSSProperties;
 }) {
   const { dir } = useCatalog();
@@ -117,6 +120,7 @@ export function ChipRow({
     const opening = openFor !== code;
     setOpenFor(opening ? code : null);
     if (!opening) return;
+    onList?.(chips.find((c) => c.code === code)?.parts?.map((s) => s.code) ?? []);
     const byKeyboard = e.detail === 0;
     requestAnimationFrame(() => {
       const list = listRef.current;

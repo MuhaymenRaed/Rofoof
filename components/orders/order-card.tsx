@@ -9,7 +9,7 @@ import { OrderTracker } from "@/components/ui/order-tracker";
 import { Package, Droplet, Sparkles, X } from "@/components/icons";
 import { OrderRequest } from "@/components/special/order-request";
 import { formatPrice } from "@/lib/format";
-import { splitSpecialItems } from "@/lib/special";
+import { designPictures, splitSpecialItems } from "@/lib/special";
 import {
   statusStyle,
   orderItemImage,
@@ -38,7 +38,9 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
   // Each special request is one box with its own pictures; the rest of the order
   // is a list of lines.
   const { requests, rest } = splitSpecialItems(order.items);
-  const requestImages = requests.flatMap((r) => r.lines.flatMap((l) => l.spec.designs.map((d) => d.url)));
+  const requestImages = requests.flatMap((r) =>
+    r.lines.flatMap((l) => l.spec.designs.flatMap((d) => designPictures(d).map((p) => p.url))),
+  );
   const lineImages = rest.map((item) => orderItemImage(item, getProduct(item.productId)));
   const artwork = Array.from(new Set(order.customImages)).filter((url) => !requestImages.includes(url));
   const viewerImages = Array.from(
@@ -95,6 +97,7 @@ export function OrderCard({ order, onCancel }: { order: Order; onCancel?: () => 
               <OrderRequest
                 key={r.key}
                 request={r}
+                code={order.code}
                 number={requests.length > 1 ? i + 1 : undefined}
                 onOpenImage={openViewer}
               />

@@ -60,8 +60,12 @@ export async function getPushKey(): Promise<string | null> {
   return (await getSigner()).publicKey;
 }
 
-/** "gone": the browser dropped this address, and it will never work again. */
-type Outcome = "sent" | "gone" | "failed";
+/**
+ * - gone: the browser dropped this address, and it will never work again
+ * - refused: its push service won't take this, however often it is sent
+ * - unreachable: no answer, or trouble at its end. The next one may well arrive
+ */
+type Outcome = "sent" | "gone" | "refused" | "unreachable";
 
 export async function deliver(device: Device, { urgent, ...message }: PushMessage): Promise<Outcome> {
   const url = pushUrl(device.endpoint);
@@ -91,10 +95,11 @@ export async function deliver(device: Device, { urgent, ...message }: PushMessag
     if (res.status === 404 || res.status === 410) return "gone";
     // The host only: the rest of the address is what lets anyone reach a phone.
     console.error("[push] refused by", url.host, res.status, reason);
+    return res.status === 429 || res.status >= 500 ? "unreachable" : "refused";
   } catch (e) {
     console.error("[push] could not reach", url.host, e);
+    return "unreachable";
   }
-  return "failed";
 }
 
 /** Addresses go in the query string, which has a limit: the rest are found out
@@ -110,8 +115,8 @@ async function forget(endpoints: string[]) {
 async function sendAll(jobs: { device: Device; message: PushMessage }[]): Promise<{ sent: number; failed: number }> {
   const outcomes = await Promise.all(jobs.map((j) => deliver(j.device, j.message)));
   await forget([...new Set(jobs.filter((_, i) => outcomes[i] === "gone").map((j) => j.device.endpoint))]);
-  const count = (o: Outcome) => outcomes.filter((x) => x === o).length;
-  return { sent: count("sent"), failed: count("failed") };
+  const count = (...some: Outcome[]) => outcomes.filter((x) => some.includes(x)).length;
+  return { sent: count("sent"), failed: count("refused", "unreachable") };
 }
 
 const langOf = (d: Device): Lang => (d.lang === "en" ? "en" : "ar");

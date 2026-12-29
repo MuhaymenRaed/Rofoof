@@ -6,6 +6,7 @@ import { BarList, Plot, SplitBar, type BarRow, type ChartPoint } from "@/compone
 import { loadShopReportAction } from "@/lib/actions/dashboard";
 import { formatPrice } from "@/lib/format";
 import { provinceCodes, provinceLabelKey } from "@/lib/provinces";
+import { showQuery } from "@/lib/url-params";
 import {
   DEVICE_KEY,
   daysIn,
@@ -102,10 +103,13 @@ export function VisitorReport({
   initial,
   initialPeriod,
   initialPreset,
+  today: opened,
 }: {
   initial: ShopReportResult;
   initialPeriod: Period;
-  initialPreset: Preset;
+  /** null when it opens on days that aren't one of the quick periods */
+  initialPreset: Preset | null;
+  today: string;
 }) {
   const { t } = useCatalog();
   const [preset, setPreset] = useState<Preset | null>(initialPreset);
@@ -115,10 +119,12 @@ export function VisitorReport({
   const latest = useRef(0);
   const first = result.ok ? result.report.first : "2020-01-01";
   // The page may have been open since yesterday.
-  const today = period.to > initialPeriod.to ? period.to : initialPeriod.to;
+  const today = period.to > opened ? period.to : opened;
 
   function show(next: Period, from: Preset | null) {
     const turn = ++latest.current;
+    // The address asked for other days than the ones shown from here on.
+    if (window.location.search) showQuery("", { replace: true });
     setPreset(from);
     if (from) remember(from);
     setPeriod({ from: next.from < first ? first : next.from, to: next.to });

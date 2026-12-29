@@ -29,3 +29,7 @@ export function iosCanNotify(): boolean {
 }
 
 export const isAndroid = () => /Android/.test(window.navigator.userAgent);
+
+/** They asked their phone to spare their data: send nothing they didn't ask for. */
+export const savesData = (): boolean =>
+  !!(window.navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;

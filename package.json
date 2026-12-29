@@ -25,6 +25,7 @@
     "react-dom": "19.2.4",
     "recharts": "^3.9.2",
     "server-only": "^0.0.1",
+    "wasm-media-encoders": "^0.7.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

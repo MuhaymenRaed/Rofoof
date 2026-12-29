@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
 import { usePush, useWho } from "@/components/layout/push-prompt";
 import { Bell } from "@/components/icons";
-import { disablePush, enablePush, openPushWindow } from "@/lib/push-client";
+import { disablePush, enablePush, openPushWindow, preparePush } from "@/lib/push-client";
 
 /** The foot of the bell: whether this phone gets notifications, and the switch. */
 export function PushRow({ onLeave }: { onLeave: () => void }) {
@@ -12,6 +12,7 @@ export function PushRow({ onLeave }: { onLeave: () => void }) {
   const { view } = usePush();
   const who = useWho();
   const [working, setWorking] = useState(false);
+  useEffect(() => preparePush(), []);
   if (view === "unsupported") return null;
 
   const on = view === "on";
@@ -25,13 +26,10 @@ export function PushRow({ onLeave }: { onLeave: () => void }) {
     }
     setWorking(true);
     if (on) await disablePush();
-    else {
-      const result = await enablePush(who);
-      // Its window says what went wrong, and what to do about it.
-      if (result === "failed" || result === "blocked") {
-        onLeave();
-        openPushWindow();
-      }
+    else if (!(await enablePush(who))) {
+      // Its window says what stands in the way, and what to do about it.
+      onLeave();
+      openPushWindow();
     }
     setWorking(false);
   }

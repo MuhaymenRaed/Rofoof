@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useCatalog } from "@/components/providers/store-provider";
 import { Sound } from "@/components/icons";
-import { usePageStyle } from "@/lib/hooks/use-page-style";
-import { HOME_SECTION } from "@/lib/sections";
+import { openedByHand, useOfferedSections, usePageStyle } from "@/lib/hooks/use-page-style";
+import { learnVolume } from "@/lib/loudness";
+import { HOME_SECTION, sectionForPath, type SectionStyle } from "@/lib/sections";
 import { player, type PlayerTrack } from "@/lib/sound-player";
 import { whenIdle } from "@/lib/when-idle";
 
@@ -13,25 +14,28 @@ import { whenIdle } from "@/lib/when-idle";
  *  a mouse, the finger coming up for a phone. */
 const GESTURES = ["pointerdown", "pointerup", "touchend", "keydown"] as const;
 
-/** sessionStorage, per section: the greeting already heard there this visit. */
-const heardKey = (code: string) => `rofoof.sound.${code}`;
-function heard(code: string): string | null {
+/** sessionStorage, per track: one that plays once, already heard this visit. */
+const heardKey = (url: string) => `rofoof.heard.${url}`;
+function heard(url: string): boolean {
   try {
-    return sessionStorage.getItem(heardKey(code));
+    return sessionStorage.getItem(heardKey(url)) !== null;
   } catch {
-    return null;
+    return false;
   }
 }
-function markHeard(code: string, url: string) {
+function markHeard(url: string) {
   try {
-    sessionStorage.setItem(heardKey(code), url);
+    sessionStorage.setItem(heardKey(url), "1");
   } catch {
     /* storage blocked: they may hear the greeting again, which is harmless */
   }
 }
 
-const INTRO = "intro";
-type Keyed = PlayerTrack & { key: string };
+/** A section's music, if it has some. The home page's is the shop's: see below. */
+const musicOf = (s: SectionStyle | undefined): PlayerTrack | null =>
+  s && s.code !== HOME_SECTION && s.musicActive && s.musicUrl
+    ? { url: s.musicUrl, loop: s.musicLoop, title: s.musicTitle, volume: s.musicVolume }
+    : null;
 
 /**
  * The shop's music, and the button that stops it.
@@ -45,8 +49,14 @@ type Keyed = PlayerTrack & { key: string };
  * is loaded as soon as the page is up and answers the very first tap; where a
  * browser does allow it (the installed app, often) it doesn't wait for one. A
  * page's track that doesn't loop is a greeting, heard once per visit, and the
- * shop's track follows it. Turning music off is remembered on every page, and a
- * visitor saving data is never sent any unless they press the button themselves.
+ * shop's track follows it.
+ *
+ * A filter pressed for a section with music of its own is another matter: they
+ * asked for it. It plays at once, every time it is picked, and doesn't wait for
+ * the opening to end.
+ *
+ * Turning music off is remembered on every page, and a visitor saving data is
+ * never sent any unless they press the button themselves.
  */
 export function SectionSound() {
   const { t, sectionStyles } = useCatalog();
@@ -55,63 +65,76 @@ export function SectionSound() {
   const quiet = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
   const style = usePageStyle();
   const home = sectionStyles[HOME_SECTION];
+  const here = sectionStyles[sectionForPath(pathname) ?? ""];
 
-  const { intro, own, shop } = useMemo(() => {
-    const intro: Keyed | null =
+  const { intro, own, page, shop } = useMemo(() => {
+    const intro: PlayerTrack | null =
       home?.introActive && home.introUrl
-        ? { key: INTRO, url: home.introUrl, loop: false, title: home.introTitle, volume: home.introVolume }
+        ? { url: home.introUrl, loop: false, title: home.introTitle, volume: home.introVolume }
         : null;
-    const shop: Keyed | null =
+    const shop: PlayerTrack | null =
       home?.musicActive && home.musicUrl
-        ? { key: HOME_SECTION, url: home.musicUrl, loop: true, title: home.musicTitle, volume: home.musicVolume }
+        ? { url: home.musicUrl, loop: true, title: home.musicTitle, volume: home.musicVolume }
         : null;
-    const own: Keyed | null =
-      style && style.code !== HOME_SECTION && style.musicActive && style.musicUrl
-        ? { key: style.code, url: style.musicUrl, loop: style.musicLoop, title: style.musicTitle, volume: style.musicVolume }
-        : null;
-    return { intro, own, shop };
-  }, [home, style]);
+    // The page as it is now, a picked section on top; and the page by itself.
+    return { intro, own: musicOf(style), page: musicOf(here), shop };
+  }, [home, style, here]);
 
   const playing = useSyncExternalStore(player.subscribe, player.isPlaying, () => false);
   const off = useSyncExternalStore(player.subscribe, player.isOff, () => false);
   const any = !quiet && !!(intro || own || shop);
 
+  /** The page's track until now, and the one a press has just asked for. */
+  const was = useRef("");
+  const asked = useRef("");
+
   useEffect(() => {
-    if (quiet || off || player.isSparing() || !(intro || own || shop)) {
+    const url = own?.url ?? "";
+    if (url !== was.current) asked.current = openedByHand() ? url : "";
+    was.current = url;
+
+    // Asked of the player as well: while the page wakes up, `off` doesn't know yet.
+    if (quiet || off || player.isOff() || player.isSparing() || !(intro || own || shop)) {
       player.stop();
       return;
     }
-    /** What this visitor should hear now, or null to leave things as they are. */
-    const next = (): Keyed | null => {
+    /** What comes after the opening: one that plays once only if they haven't had it. */
+    const background = () => [own, page, shop].find((x) => x && (x.loop || !heard(x.url))) ?? null;
+    /** What this visitor should hear now: null for nothing, undefined to leave
+     *  what is on. */
+    const next = (): PlayerTrack | null | undefined => {
+      if (own && own.url === asked.current) return own;
       // An opening, or this page's greeting, is let finish.
-      if ([intro, own].some((x) => x && !x.loop && player.isOn(x.url))) return null;
-      if (intro && heard(INTRO) !== intro.url) return intro;
-      if (own && (own.loop || heard(own.key) !== own.url)) return own;
-      return shop;
+      if ([intro, own].some((x) => x && !x.loop && player.isOn(x.url))) return undefined;
+      return intro && !heard(intro.url) ? intro : background();
     };
 
     let gone = false;
     const forget = () => GESTURES.forEach((g) => document.removeEventListener(g, onGesture, true));
     const attempt = async () => {
-      const track = gone ? null : next();
-      if (!track) return;
+      const track = gone ? undefined : next();
+      if (track === undefined) return;
+      if (track === null) return player.stop();
       const result = await player.play(track);
       // A file that won't play is not worth downloading again on every tap.
       if (result !== "blocked") forget();
-      if (gone) return;
-      if ((result === "playing" || result === "failed") && !track.loop) markHeard(track.key, track.url);
-      // One that won't play mustn't cost them the music after it.
-      if (result === "failed" && !track.loop) void attempt();
-      const after = next();
-      if (result === "playing" && !track.loop) {
-        const following = after ?? (track === intro ? (own ?? shop) : shop);
-        if (following && following.url !== track.url) player.warmNext(following.url);
+      if (result !== "playing" && result !== "failed") return;
+      if (!track.loop) markHeard(track.url);
+      if (track.url === asked.current) {
+        asked.current = "";
+        // They are well into the shop by now: no welcome after this.
+        if (intro) markHeard(intro.url);
       }
+      if (gone || track.loop) return;
+      // One that won't play mustn't cost them the music after it.
+      if (result === "failed") return void attempt();
+      const following = background();
+      if (following) player.warmNext(following.url);
     };
     const stopListening = player.onEnded((url) => {
       // One that was cut off before it began, and only came on later, by the
       // player's own doing, has been heard now.
-      for (const x of [intro, own]) if (x && !x.loop && x.url === url) markHeard(x.key, url);
+      markHeard(url);
       void attempt();
     });
     const onGesture = (e: Event) => {
@@ -129,8 +152,8 @@ export function SectionSound() {
 
     GESTURES.forEach((g) => document.addEventListener(g, onGesture, { capture: true, passive: true }));
     let cancelIdle = () => {};
-    if (navigator.userActivation?.hasBeenActive) {
-      // They have already touched the site: they came here from another page.
+    if (asked.current || navigator.userActivation?.hasBeenActive) {
+      // They have already touched the site: a filter just now, or another page.
       void attempt();
     } else {
       cancelIdle = whenIdle(async () => {
@@ -146,7 +169,19 @@ export function SectionSound() {
       stopListening();
       forget();
     };
-  }, [quiet, intro, own, shop, off]);
+  }, [quiet, intro, own, page, shop, off]);
+
+  // Filters with music of their own are in front of them. The beginning of the
+  // first one's comes now, so that the press on it is answered without a wait.
+  const offered = useOfferedSections();
+  useEffect(() => {
+    if (quiet || off || player.isSparing()) return;
+    const track = offered.map((code) => musicOf(sectionStyles[code])).find((x) => x !== null);
+    if (track) return whenIdle(() => player.warmMaybe(track.url));
+  }, [quiet, off, offered, sectionStyles]);
+
+  // Long before any music: see learnVolume().
+  useEffect(() => whenIdle(() => void learnVolume()), []);
 
   // Quiet while the shop is in the background; carry on when they return.
   useEffect(() => {
@@ -155,7 +190,7 @@ export function SectionSound() {
       if (document.hidden) held = player.hold();
       else if (held) {
         held = false;
-        player.resume();
+        void player.resume();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -170,11 +205,12 @@ export function SectionSound() {
       return;
     }
     player.setOff(false);
+    asked.current = "";
     // Asked for by hand, so heard or not doesn't matter, except that the opening
     // still comes first for someone who hasn't had it.
-    const track = intro && heard(INTRO) !== intro.url ? intro : (own ?? shop ?? intro);
+    const track = intro && !heard(intro.url) ? intro : (own ?? shop ?? intro);
     if (!track) return;
-    if (!track.loop) markHeard(track.key, track.url);
+    if (!track.loop) markHeard(track.url);
     void player.play(track);
   };
 
