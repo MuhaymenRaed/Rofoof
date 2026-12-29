@@ -33,10 +33,10 @@ import {
   rowFilter,
   type Picked,
 } from "@/lib/filters";
-import { STORE_SECTION, emptySectionStyle, layeredStyle, type SectionStyle } from "@/lib/sections";
+import { STORE_SECTION, emptySectionStyle, layeredStyle, subSection, type SectionStyle } from "@/lib/sections";
 import { fuzzyMatch } from "@/lib/search";
 import { useDebouncedUrlValue } from "@/lib/hooks/use-debounced-url-value";
-import { useOpenSections } from "@/lib/hooks/use-page-style";
+import { offerSections, openAtOnce, useOpenSections } from "@/lib/hooks/use-page-style";
 import {
   parseIntParam,
   parseListParam,
@@ -239,11 +239,19 @@ export function StoreView({
     ),
   );
 
+  /** The sections open when these are the filters: what the page looks and sounds like. */
+  const layersOf = useCallback(
+    (p: Picked) => openSections(pickedIn(p, isTheme, subParent), pickedIn(p, isType, subParent), subParent),
+    [isTheme, isType, subParent],
+  );
+
   // `cat` is cleared alongside: it is the legacy single-category key, and an
   // empty `category` drops out of the URL entirely — leaving a stale `cat`
   // behind to resurface as the filter the shopper had just switched off.
-  const applyPicked = (next: Picked) =>
+  const applyPicked = (next: Picked) => {
+    openAtOnce(layersOf(next));
     applyFilters({ category: next.category, cat: null, subcategory: next.subcategory });
+  };
 
   /** The side panel's filters (fandom / waterproof / price) back to defaults. */
   function clearFilters() {
@@ -382,11 +390,8 @@ export function StoreView({
   /* ------------------------------- the look ------------------------------- */
 
   const { heroOf } = useSectionHeroes(popularity);
-  const layers = useMemo(
-    () => openSections(pickedThemes, pickedTypes, subParent),
-    [pickedThemes, pickedTypes, subParent],
-  );
-  useOpenSections(layers);
+  const layers = useMemo(() => layersOf(picked), [layersOf, picked]);
+  useOpenSections(layers, searchParams.toString());
   /** the section whose name is on the banner: the store's own until one is picked */
   const shownSection = layers.at(-1) ?? STORE_SECTION;
   const hero = useMemo(() => heroOf(shownSection)!, [heroOf, shownSection]);
@@ -511,6 +516,7 @@ export function StoreView({
                     onClear={() => pick(clearRow(shown, row.inRow, subParent))}
                     onPart={(code) => pick(pressPart(shown, code, subParent))}
                     onWhole={(code) => pick(pressWhole(shown, code, subParent))}
+                    onList={(parts) => offerSections(parts.map(subSection))}
                     style={row.style}
                   />
                 );

@@ -3,17 +3,25 @@
 import { useRef } from "react";
 import { useCatalog } from "@/components/providers/store-provider";
 import { Check, Plus } from "@/components/icons";
+import { formatPrice } from "@/lib/format";
+import { hasTwoSizes, KIND_KEY, piecePrice, sizeKey, type PieceSize, type SpecialKind, type SpecialProduct } from "@/lib/special";
 
-/** What the sheet builder and the piece builder are both made of. */
+/** What the order window's builders are made of. */
 
 /** A button that opens the phone's pictures. */
 export function PickButton({
   onFiles,
+  single = false,
+  label,
   disabled,
   className,
   children,
 }: {
   onFiles: (files: File[]) => void;
+  /** one picture, for one place */
+  single?: boolean;
+  /** what it does, where its own text doesn't say */
+  label?: string;
   disabled?: boolean;
   className: string;
   children: React.ReactNode;
@@ -25,7 +33,7 @@ export function PickButton({
         ref={ref}
         type="file"
         accept="image/*"
-        multiple
+        multiple={!single}
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -33,7 +41,7 @@ export function PickButton({
           if (files.length > 0) onFiles(files);
         }}
       />
-      <button type="button" onClick={() => ref.current?.click()} disabled={disabled} className={className}>
+      <button type="button" onClick={() => ref.current?.click()} disabled={disabled} aria-label={label} className={className}>
         {children}
       </button>
     </>
@@ -88,6 +96,67 @@ export function AddTile({
         {t(converting ? "special.converting" : "custom.addImages")}
       </span>
     </PickButton>
+  );
+}
+
+const SIZES = ["large", "small"] as const;
+
+/** What a piece costs, first thing in the window: the two sizes to choose from
+ *  for all of them, or the one price. */
+export function PieceTerms({
+  product,
+  size,
+  onSizeAll,
+}: {
+  product: SpecialProduct;
+  size: PieceSize;
+  onSizeAll: (s: PieceSize) => void;
+}) {
+  const { t, lang } = useCatalog();
+  const { kind } = product;
+  if (hasTwoSizes(product)) {
+    return (
+      <SizeToggle<PieceSize>
+        label={t("special.size")}
+        value={size}
+        onChange={onSizeAll}
+        options={SIZES.map((s) => ({
+          id: s,
+          label: t(sizeKey(kind, s)),
+          price: formatPrice(piecePrice(product, false, s), lang),
+        }))}
+      />
+    );
+  }
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] font-bold text-ink-2">
+      {t(KIND_KEY[kind])}
+      <b className="text-[15px] font-black tabular-nums text-[var(--c)]">{formatPrice(piecePrice(product, false), lang)}</b>
+      <span className="text-[11px] font-medium text-ink-3">{t(kind === "poster" ? "special.perImage" : "special.perPiece")}</span>
+    </p>
+  );
+}
+
+/** The size of one piece, where it differs from the rest. */
+export function PieceSizes({ kind, size, onSize }: { kind: SpecialKind; size: PieceSize; onSize: (s: PieceSize) => void }) {
+  const { t } = useCatalog();
+  return (
+    <div role="radiogroup" aria-label={t("special.size")} className="grid grid-cols-2 rounded-xl bg-surface-3 p-0.5">
+      {SIZES.map((s) => (
+        <button
+          key={s}
+          type="button"
+          role="radio"
+          aria-checked={size === s}
+          onClick={() => onSize(s)}
+          className={`tap rounded-[0.6rem] py-1.5 text-xs font-bold transition ${
+            size === s ? "bg-surface text-[var(--c)] shadow-sm" : "text-ink-3"
+          }`}
+        >
+          {t(sizeKey(kind, s))}
+        </button>
+      ))}
+    </div>
   );
 }
 

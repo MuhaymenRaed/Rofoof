@@ -94,7 +94,8 @@ function extFromUrl(url: string): string {
   return /^[a-z0-9]{2,5}$/.test(ext) ? ext : "webp";
 }
 
-function triggerDownload(blob: Blob, filename: string) {
+/** Save something made in the browser as a file. */
+export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -126,12 +127,12 @@ export interface ImageGroup {
   folder: string;
   urls: string[];
   /**
-   * Added to each file's name, in step with `urls` and ASCII for the same
-   * reason: `02-x6.webp` is the second design, six copies of it. A set with
-   * marks is a job of its own (one sticker sheet), so it is always written
+   * What to call each file, in step with `urls`, instead of a number; ASCII for
+   * the same reason. `02-x6` is the second design, six copies of it. A set with
+   * names is a job of its own (one sticker sheet), so it is always written
    * whole, even when another sheet uses the same design.
    */
-  marks?: string[];
+  names?: string[];
 }
 
 /**
@@ -151,7 +152,7 @@ export async function downloadImageGroupsAsZip(
   // De-duplicated ACROSS groups: the same design can legitimately appear in two
   // sets (a buyer's upload that is also the product's cover), and a ZIP with two
   // identical files is just a bigger download over a worse connection. Sets with
-  // marks are the exception (see ImageGroup), so what was fetched is kept: a
+  // names are the exception (see ImageGroup), so what was fetched is kept: a
   // design on three sheets is written three times but downloaded once.
   const seen = new Set<string>();
   const fetched = new Map<string, Uint8Array<ArrayBuffer>>();
@@ -159,7 +160,7 @@ export async function downloadImageGroupsAsZip(
   for (const group of groups) {
     let indexInGroup = 0;
     for (const [i, url] of group.urls.entries()) {
-      if (!group.marks && seen.has(url)) continue;
+      if (!group.names && seen.has(url)) continue;
       seen.add(url);
       try {
         let data = fetched.get(url);
@@ -170,10 +171,9 @@ export async function downloadImageGroupsAsZip(
           fetched.set(url, data);
         }
         indexInGroup += 1;
-        const n = String(indexInGroup).padStart(2, "0");
+        const name = group.names?.[i] ?? String(indexInGroup).padStart(2, "0");
         const prefix = group.folder ? `${group.folder}/` : "";
-        const mark = group.marks?.[i] ? `-${group.marks[i]}` : "";
-        entries.push({ name: `${prefix}${n}${mark}.${extFromUrl(url)}`, data });
+        entries.push({ name: `${prefix}${name}.${extFromUrl(url)}`, data });
       } catch {
         /* skip an image that failed to download */
       }

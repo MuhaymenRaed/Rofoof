@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 import { RetryImage } from "@/components/ui/retry-image";
 import { Award, Cube, Gift, Heart, Snowflake, Sound, Sparkles, Star, Zap } from "@/components/icons";
-import { SHEET, type PieceSize, type SpecialKind } from "@/lib/special";
+import { DISC_PART_KEY, SHEET, type DiscPart, type PieceSize, type SpecialKind } from "@/lib/special";
 import { useCatalog } from "@/components/providers/store-provider";
 
 type CSSVars = React.CSSProperties & Record<string, string | number>;
@@ -272,22 +272,83 @@ function MedalPiece({ src, remote, sizes = "120px" }: PieceArt) {
   );
 }
 
-/** A disc medal: a game's case in miniature, black edges and a glossy front, on a key ring. */
-function DiscPiece({ src, remote, sizes = "120px" }: PieceArt) {
+/** One side of a disc medal's case: a game's in miniature, with black edges, its
+ *  spine down one of them, and the picture behind a glossy film. */
+function DiscCase({ src, remote, sizes = "120px", back = false }: PieceArt & { back?: boolean }) {
+  return (
+    <span
+      className={`relative block aspect-[0.78] w-full rounded-[5%] border-zinc-700 bg-zinc-950 p-[3%] shadow-[0_12px_20px_-10px_rgb(0_0_0/0.7),0_2px_5px_-1px_rgb(0_0_0/0.4)] ${
+        back ? "border-s-[3px]" : "border-e-[3px]"
+      }`}
+    >
+      <span className="relative block h-full w-full overflow-hidden rounded-[3%] bg-zinc-800">
+        <Art src={src} remote={remote} sizes={sizes} />
+        <span
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{ background: "linear-gradient(118deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.05) 30%, transparent 31%)" }}
+        />
+      </span>
+    </span>
+  );
+}
+
+/** Light turning on a disc, as it does on the real one. */
+const DISC_LIGHT =
+  "conic-gradient(from 20deg, transparent 6%, rgb(255 255 255 / 0.42) 11%, transparent 17%, transparent 55%, rgb(255 255 255 / 0.3) 61%, transparent 68%)";
+/** The hole through the middle of it. */
+const DISC_HOLE = "radial-gradient(closest-side, transparent 12.5%, #000 13.5%)";
+
+/** The disc: the picture right to its edge, around a clear hub. */
+function DiscFace({ src, remote, sizes = "120px" }: PieceArt) {
+  return (
+    <span className="block w-full drop-shadow-[0_8px_10px_rgb(0_0_0/0.35)]">
+      <span
+        className="relative block aspect-square w-full overflow-hidden rounded-full bg-zinc-300"
+        style={{ maskImage: DISC_HOLE, WebkitMaskImage: DISC_HOLE }}
+      >
+        <Art src={src} remote={remote} sizes={sizes} />
+        <span aria-hidden="true" className="absolute inset-0 rounded-full" style={{ background: DISC_LIGHT }} />
+        <span aria-hidden="true" className="absolute inset-0 m-auto h-[27%] w-[27%] rounded-full border border-white/70 bg-white/55" />
+      </span>
+    </span>
+  );
+}
+
+/** A picture in its place on a disc medal. */
+export function DiscPartArt({ part, ...art }: PieceArt & { part: DiscPart }) {
+  return part === "disc" ? <DiscFace {...art} /> : <DiscCase {...art} back={part === "back"} />;
+}
+
+/** The front of a disc medal, hanging from its key ring. */
+function DiscPiece(art: PieceArt) {
   return (
     <span className="relative flex w-full flex-col items-center">
       <KeyRing />
-      <span className="relative -mt-[3%] block aspect-[0.78] w-[78%] rounded-[5%] border-e-[3px] border-zinc-700 bg-zinc-950 p-[3%] shadow-[0_12px_20px_-10px_rgb(0_0_0/0.7),0_2px_5px_-1px_rgb(0_0_0/0.4)]">
-        <span className="relative block h-full w-full overflow-hidden rounded-[3%] bg-zinc-800">
-          <Art src={src} remote={remote} sizes={sizes} />
-          <span
-            aria-hidden="true"
-            className="absolute inset-0"
-            style={{ background: "linear-gradient(118deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.05) 30%, transparent 31%)" }}
-          />
-        </span>
+      <span className="relative -mt-[3%] block w-[78%]">
+        <DiscCase {...art} />
       </span>
     </span>
+  );
+}
+
+/** A whole disc medal, large: its front on the ring, the back beside it, and the
+ *  disc if it has a picture of its own, each with its name. */
+export function DiscMedal({ pictures, sizes }: { pictures: Partial<Record<DiscPart, string>>; sizes: string }) {
+  const { t } = useCatalog();
+  const { face, back, disc } = pictures;
+  const named = (part: DiscPart, drawing: React.ReactNode, className = "") => (
+    <figure className={`flex flex-col items-center gap-3 ${className}`}>
+      {drawing}
+      <figcaption className="rounded-full bg-black/55 px-3 py-1 text-[11px] font-bold leading-none text-white">{t(DISC_PART_KEY[part])}</figcaption>
+    </figure>
+  );
+  return (
+    <div className="flex flex-wrap items-end justify-center gap-x-[6%] gap-y-5">
+      {face && named("face", <DiscPiece src={face} sizes={sizes} />, "w-[47%]")}
+      {back && named("back", <span className="block w-[78%]"><DiscCase back src={back} sizes={sizes} /></span>, "w-[47%]")}
+      {disc && named("disc", <DiscFace src={disc} sizes={sizes} />, "w-[42%]")}
+    </div>
   );
 }
 

@@ -15,19 +15,40 @@ async function isMp3(file: File): Promise<boolean> {
   return tagged || frame;
 }
 
+/** What it is at: making the file lighter comes first, then sending it. */
+export type AudioStep = "shrink" | "upload";
+
+/** What an admin may pick. What is stored is lighter, and has its own limit. */
+const MAX_PICKED_BYTES = 40 * 1024 * 1024;
+
 /**
- * Store a section's music from the admin's device and return its URL.
+ * Store a section's music from the admin's device, made lighter on the way
+ * (lib/shrink-mp3.ts), and return its URL and how much there is of it now.
  *
  * XMLHttpRequest rather than fetch for one reason: it reports progress, and a
  * few megabytes on mobile data is long enough to look broken without it.
  */
 export async function uploadAudio(
   file: File,
-  onProgress: (fraction: number) => void,
-): Promise<{ ok: true; url: string } | { ok: false; error: "bad_audio" | "upload_failed" }> {
-  if (file.size > MAX_AUDIO_BYTES || !(await isMp3(file))) return { ok: false, error: "bad_audio" };
+  onProgress: (step: AudioStep, fraction: number) => void,
+): Promise<{ ok: true; url: string; bytes: number } | { ok: false; error: "bad_audio" | "upload_failed" }> {
+  if (file.size > MAX_PICKED_BYTES || !(await isMp3(file))) return { ok: false, error: "bad_audio" };
 
-  const signed = await signAudioUploadAction({ size: file.size });
+  onProgress("shrink", 0);
+  // Not loading the encoder is no reason to turn the file down. The question
+  // about `window` is for the bundler: without it the server's build carries the
+  // encoder as well, and a Worker may only be so large.
+  const sound: Blob =
+    typeof window === "undefined"
+      ? file
+      : await import("@/lib/shrink-mp3").then(
+          (m) => m.shrinkMp3(file, (fraction) => onProgress("shrink", fraction)),
+          () => file,
+        );
+  if (sound.size > MAX_AUDIO_BYTES) return { ok: false, error: "bad_audio" };
+
+  onProgress("upload", 0);
+  const signed = await signAudioUploadAction({ size: sound.size });
   if (!signed.ok) return { ok: false, error: "upload_failed" };
 
   const stored = await new Promise<boolean>((resolve) => {
@@ -36,10 +57,10 @@ export async function uploadAudio(
     // Both are what the server signed or set; see lib/actions/upload.ts.
     xhr.setRequestHeader("Content-Type", "audio/mpeg");
     xhr.setRequestHeader("Cache-Control", `public, max-age=${IMAGE_CACHE_CONTROL}, immutable`);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress("upload", e.loaded / e.total);
     xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300);
     xhr.onerror = () => resolve(false);
-    xhr.send(file);
+    xhr.send(sound);
   });
-  return stored ? { ok: true, url: signed.publicUrl } : { ok: false, error: "upload_failed" };
+  return stored ? { ok: true, url: signed.publicUrl, bytes: sound.size } : { ok: false, error: "upload_failed" };
 }

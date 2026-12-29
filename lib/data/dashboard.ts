@@ -3,7 +3,9 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mapProduct, selectProducts, type ProductRowWithFandoms } from "./mappers";
 import { type Product, type OrderStatus } from "@/lib/products";
+import type { Period } from "@/lib/visitors";
 import { getStockIndex, type StockFilter } from "./stock";
+import { getVisits, type VisitsResult } from "./visitors";
 
 export interface TopProduct {
   id: string;
@@ -23,11 +25,9 @@ export interface DashboardStats {
    * Every account the shop has ever had.
    *
    * Counted straight from `profiles`, NOT from dashboard_stats(). The RPC's
-   * `total_customers` cannot be verified from here — it is `is_admin()`-gated
-   * and refuses the service role — and this tile sits beside a period panel
-   * reporting the same population from `profiles`. Two "total clients" that
-   * disagree on one screen is worse than one that is checkable, which is the
-   * same call already made above for the stock counts.
+   * `total_customers` cannot be verified from here: it is `is_admin()`-gated
+   * and refuses the service role. Customers lists the same rows, so the two
+   * pages agree.
    */
   totalClients: number;
   activeOrders: number;
@@ -261,96 +261,6 @@ export async function getWeeklyRevenue(): Promise<WeeklyRevenuePoint[]> {
     }));
 }
 
-/* --------------------------- Audience metrics --------------------------- */
-
-/** Who was on the site in a period, and how many customers the shop has. */
-export interface AudienceStats {
-  /** accounts created inside the picked period */
-  newClients: number;
-  /** pages opened in the period */
-  visits: number;
-  /** distinct browsers behind those visits */
-  visitors: number;
-}
-
-const EMPTY_AUDIENCE: AudienceStats = {
-  newClients: 0,
-  visits: 0,
-  visitors: 0,
-};
-
-/**
- * Visits and the distinct browsers behind them, counted in the database by the
- * visitors report's own function: a busy month is more rows than the API hands
- * over at once, and the two screens can't disagree.
- *
- * A database without that function (docs/00-RUN-THIS.sql) still gets an answer:
- * `visits` is exact there too, being a count header, while `visitors` is a floor
- * once the period holds more rows than one read returns.
- */
-async function countVisits(
-  supabase: ReturnType<typeof createAdminClient>,
-  fromIso: string,
-  toIso: string,
-): Promise<{ visits: number; visitors: number }> {
-  const report = await supabase.rpc("visitor_report", { p_from: fromIso, p_to: toIso });
-  if (!report.error && report.data) {
-    const d = report.data as { visits?: number; visitors?: number };
-    return { visits: Number(d.visits ?? 0), visitors: Number(d.visitors ?? 0) };
-  }
-
-  const { count, error } = await supabase
-    .from("page_views")
-    .select("id", { count: "exact", head: true })
-    .gte("created_at", fromIso)
-    .lte("created_at", toIso);
-  if (error || !count) return { visits: 0, visitors: 0 };
-  const { data } = await supabase
-    .from("page_views")
-    .select("visitor_id")
-    .gte("created_at", fromIso)
-    .lte("created_at", toIso);
-  return { visits: count, visitors: new Set((data ?? []).map((r) => r.visitor_id)).size };
-}
-
-/**
- * Audience figures for a period: new accounts, total accounts, visits and
- * visitors.
- *
- * Read with the SERVICE-ROLE client on purpose. This is an admin-only screen,
- * and `page_views` is written by anonymous shoppers — giving it a read policy
- * as well as an insert policy would mean every visitor could read the shop's
- * traffic. Going around RLS here keeps the table write-only to the public.
- *
- * Every figure degrades to 0 on its own rather than failing the panel.
- */
-export async function getAudienceStats(
-  fromIso: string,
-  toIso: string,
-): Promise<AudienceStats> {
-  try {
-    const supabase = createAdminClient();
-
-    const [newClientsRes, { visits, visitors }] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id", { count: "exact", head: true })
-        .gte("created_at", fromIso)
-        .lte("created_at", toIso),
-      countVisits(supabase, fromIso, toIso),
-    ]);
-
-    return {
-      newClients: newClientsRes.error ? 0 : newClientsRes.count ?? 0,
-      visits,
-      visitors,
-    };
-  } catch (error) {
-    console.error("[dashboard] audienceStats:", error);
-    return EMPTY_AUDIENCE;
-  }
-}
-
 /* ------------------------- Ranged (date) metrics ------------------------ */
 
 /** How the picked period is sliced for the chart. */
@@ -372,17 +282,12 @@ export interface RangeStats {
   delivered: number;
   customOrders: number;
   customRevenue: number;
-  /**
-   * Who was here, on the same clock as everything else in this object — so the
-   * day/month/year filter moves the audience figures too, not just the money.
-   * Every field is period-scoped without exception; all-time totals live on the
-   * overview below, not in here.
-   */
-  audience: AudienceStats;
+  /** Who opened the shop over the same days, as the visitors report has it. */
+  audience: VisitsResult;
   series: RangePoint[];
 }
 
-const EMPTY_RANGE: RangeStats = {
+const EMPTY_RANGE: Omit<RangeStats, "audience"> = {
   revenue: 0,
   productRevenue: 0,
   deliveryRevenue: 0,
@@ -391,7 +296,6 @@ const EMPTY_RANGE: RangeStats = {
   delivered: 0,
   customOrders: 0,
   customRevenue: 0,
-  audience: EMPTY_AUDIENCE,
   series: [],
 };
 
@@ -423,12 +327,14 @@ function bucketKey(date: Date, grain: RangeGrain): string {
 /**
  * Order metrics for an arbitrary window, sliced one grain finer than the
  * period (a day by hour, a month by day, a year by month). Computed from the
- * orders table directly so no extra RPC/migration is needed.
+ * orders table directly so no extra RPC/migration is needed. `days` is the same
+ * window by the calendar, which is what visitors are counted by.
  */
 export async function getRangeStats(
   fromIso: string,
   toIso: string,
   grain: RangeGrain,
+  days: Period,
 ): Promise<RangeStats> {
   const supabase = await createSupabaseServerClient();
   // Side by side with the orders read: the two touch different tables and the
@@ -440,7 +346,7 @@ export async function getRangeStats(
       .gte("created_at", fromIso)
       .lte("created_at", toIso)
       .limit(5000),
-    getAudienceStats(fromIso, toIso),
+    getVisits(days),
   ]);
 
   if (error || !data) {

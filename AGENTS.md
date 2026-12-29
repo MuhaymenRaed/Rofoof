@@ -109,7 +109,10 @@ An admin's mp3 goes through `signAudioUploadAction` (`lib/actions/upload.ts`):
 admin-only from its first line, the key made on the server
 (`product-images/audio/<uuid>.mp3`), the content type fixed and signed. Don't
 add `audio/mpeg` to `ALLOWED_CONTENT_TYPES` instead — that list is what any
-visitor may send.
+visitor may send. It is made lighter first, in the admin's browser
+(`lib/shrink-mp3.ts`). The question about `window` around its `import()` looks
+idle and isn't: it is what keeps the encoder out of the Worker, which may only be
+so large.
 
 Nothing else sits in front of Storage: no proxy to absorb a dropped request,
 and `next/image` never retries one it lost. So, for any remote Storage URL:
@@ -125,6 +128,10 @@ and `next/image` never retries one it lost. So, for any remote Storage URL:
   so no caller passes a size.
 - Bare `next/image` is still correct for bundled assets (`/logo.png`) and
   in-browser blob previews — no network, nothing to retry.
+- Pictures that are swiped go in `PhotoStrip` (`components/ui/photo-strip.tsx`),
+  and whatever lies over them in its `over`. A finger that begins on a button
+  placed beside the strip moves nothing, and in Arabic Chrome takes that push for
+  "back" and leaves the page.
 - Uploads are re-encoded to WebP and capped client-side before they reach
   Storage (`lib/webp.ts`). Keep new upload paths going through it.
 - The service worker (`public/sw.js`) caches media images and **nothing
@@ -168,6 +175,13 @@ the order lines. Count and add up in SQL (`shop_report()`,
 - **Special orders have no built-in products.** All of them are rows of
   `special_products`, and `sizes` says whether one comes in large, small or both:
   never assume two.
+- **A disc medal has up to three pictures**: `url` is its front, `back` its back,
+  and `disc` is optional. `place_order()` checks only `url`, so whose pictures the
+  other two are is checked by the app, going in and coming out (`isArtworkUrl()`).
+  Medals ordered before that have one, and are shown like any other design.
+- **A sticker sheet is drawn in two places** with the same measures: on screen by
+  `SheetPreview` (`components/special/pieces.tsx`), as a PNG by
+  `lib/sheet-png.ts`. Change them together.
 
 # Saving
 
@@ -193,6 +207,10 @@ the order lines. Count and add up in SQL (`shop_report()`,
   is a way to make our server call any address on the internet.
 - A phone's address is a secret: `push_subscriptions` is closed to everyone but
   the service role, and only the address's host is ever logged.
+- **Any step of turning them on can fail once and work a second later**, so
+  `connect()` goes through them three times by itself before it says anything.
+  What still fails is told to our log by the phone (`PATCH /api/push`): the step,
+  and the browser's word for why.
 - Permission can't be forced. The browser asks once, only inside a tap, and "no"
   is final, so our own window asks first (`push-prompt.tsx`) and waits until
   nothing is open and the hand has paused. An iPhone has notifications only for
@@ -200,9 +218,18 @@ the order lines. Count and add up in SQL (`shop_report()`,
 
 # Music and the font
 
-- One player for the life of the app (`lib/sound-player.ts`): a phone lets a page
-  play only after a tap, and only the element that tap started. An iPhone ignores
+- One player for the life of the app (`lib/sound-player.ts`), with two audio
+  elements, like a DJ's decks: what is on plays until the next track has really
+  begun. A phone lets a page play only after a tap, and Safari only the element
+  that tap started, so the first tap frees both. An iPhone ignores
   `audio.volume`, so the strength an admin sets goes through `lib/loudness.ts`.
+- **Only the beginning of a track is loaded ahead** (`preload="metadata"`: 0.1 MB,
+  where `auto` takes 2.6). A pressed filter says so from the press itself
+  (`openAtOnce()`, `lib/hooks/use-page-style.ts`), so its music doesn't wait for
+  the grid to be drawn again.
+- **Listen in Chrome, not only in Edge.** Edge alone wants about a minute of an
+  mp3 before the first note, and refuses a track it already has a part of, which
+  is what `?retry=1` is for.
 - The font (`app/fonts`) is Baloo Bhaijaan 2, one variable file cut down to Arabic,
   Persian and Latin; `LICENSE.txt` beside it says how. A letter outside that set
   falls back to the phone's own font, and so do four Kurdish ones the original
@@ -223,6 +250,8 @@ a second account before, and that account's builds can never deploy. `npm run pr
 below pass `next build` and only break there. Setup, env vars and the domain
 cutover are in `docs/deploy-cloudflare.md`.
 
+- **A push to any branch but `main` builds a preview**, which needs the
+  `previews` block in `wrangler.jsonc` and inherits nothing from above it.
 - **`cacheComponents` is off, on purpose.** With it on, every page render
   hangs on workerd and the shopper gets a 500 (opennextjs-cloudflare#1318).
   Don't turn it back on without loading pages in `npm run preview`.

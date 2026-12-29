@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useCatalog } from "@/components/providers/store-provider";
@@ -24,7 +24,7 @@ import {
   rowFilter,
   type Picked,
 } from "@/lib/filters";
-import { useOpenSections } from "@/lib/hooks/use-page-style";
+import { offerSections, openAtOnce, useOpenSections } from "@/lib/hooks/use-page-style";
 import { CUSTOM_ORDER_COLOR, lowestPrice, splitCategoryGroups } from "@/lib/products";
 import { SECTION_PIECE, emptySectionStyle, inSection, layeredStyle, subSection, type SectionStyle } from "@/lib/sections";
 import { TITLE_KEY } from "@/lib/special";
@@ -130,12 +130,20 @@ export function SectionView({
 
   // The section itself is always open; a subject picked in it, or one of its own
   // parts, goes on top.
-  const layers = useMemo(() => {
-    const itself = { category: [code], subcategory: own.subcategory };
-    const [themes, types] = isType ? [cross, itself] : [itself, cross];
-    return openSections(themes, types, parentOf).filter((c) => c !== code);
-  }, [code, isType, own, cross, parentOf]);
-  useOpenSections(layers);
+  const layersOf = useCallback(
+    (p: Picked) => {
+      const itself = { category: [code], subcategory: pickedIn(p, isOwn, parentOf).subcategory };
+      const others = pickedIn(p, isCross, parentOf);
+      const [themes, types] = isType ? [others, itself] : [itself, others];
+      return openSections(themes, types, parentOf).filter((c) => c !== code);
+    },
+    [code, isType, isOwn, isCross, parentOf],
+  );
+  const layers = useMemo(() => layersOf(picked), [layersOf, picked]);
+  useOpenSections(layers, params.toString());
+  // Its parts are in view from the start.
+  const parts = ownChips.map((c) => subSection(c.code)).join();
+  useEffect(() => offerSections(parts ? parts.split(",") : []), [parts]);
   /** the one part of this section that is open: the banner is then its own */
   const part = own.subcategory.length === 1 ? subSection(own.subcategory[0]) : null;
   const shownSection = part ?? code;
@@ -184,7 +192,13 @@ export function SectionView({
       ) : (
         <>
           <div className="mt-6 space-y-2">
-            <QuickPicks picked={picked} onPick={apply}>
+            <QuickPicks
+              picked={picked}
+              onPick={(next) => {
+                openAtOnce(layersOf(next));
+                apply(next);
+              }}
+            >
               {(shown, pick) => {
                 const [on, part] = [pickedIn(shown, isCross, parentOf), pickedIn(shown, isOwn, parentOf)];
                 return (
@@ -199,6 +213,7 @@ export function SectionView({
                         onClear={() => pick(clearRow(shown, isCross, parentOf))}
                         onPart={(s) => pick(pressPart(shown, s, parentOf))}
                         onWhole={(c) => pick(pressWhole(shown, c, parentOf))}
+                        onList={(list) => offerSections(list.map(subSection))}
                       />
                     )}
                     {ownChips.length > 0 && (

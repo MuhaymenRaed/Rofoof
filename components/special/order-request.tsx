@@ -3,12 +3,13 @@
 import { useCatalog } from "@/components/providers/store-provider";
 import { RetryImage } from "@/components/ui/retry-image";
 import { ExpandableNote } from "@/components/ui/expandable-note";
+import { DiscSet } from "@/components/special/disc-set";
 import { KindMark } from "@/components/special/kind-mark";
 import { SheetToggle } from "@/components/special/sheet-toggle";
 import { Droplet } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR, type OrderItem } from "@/lib/products";
-import { designMark, requestLineLabel, requestSummary, type SpecialRequest } from "@/lib/special";
+import { designMark, hasDiscParts, requestLineLabel, requestSummary, type SpecialRequest } from "@/lib/special";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
 
@@ -57,10 +58,13 @@ export function RequestHeader({
  */
 export function OrderRequest({
   request,
+  code,
   number,
   onOpenImage,
 }: {
   request: SpecialRequest<OrderItem>;
+  /** the order's */
+  code: string;
   number?: number;
   onOpenImage: (url: string) => void;
 }) {
@@ -81,23 +85,39 @@ export function OrderRequest({
                 {several && <span className="shrink-0 tabular-nums text-ink-2">{formatPrice(item.lineTotal, lang)}</span>}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
-              {spec.designs.map((d, j) => (
-                <button
-                  key={j}
-                  type="button"
-                  onClick={() => onOpenImage(d.url)}
-                  aria-label={`${t("custom.imagesLabel")} ${j + 1}`}
-                  className="tap relative h-14 w-14 overflow-hidden rounded-xl border-2 border-line-2 bg-surface-2 transition hover:border-[var(--c)]"
-                >
-                  <RetryImage src={d.url} alt="" fill sizes="56px" className="object-cover" />
-                  <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[10px] font-black leading-none tabular-nums text-white">
-                    {designMark(spec.kind, d, t)}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <SheetToggle spec={spec} />
+            {hasDiscParts(spec.designs) ? (
+              <DiscSet
+                designs={spec.designs}
+                picture={(url, label) => (
+                  <button
+                    type="button"
+                    onClick={() => onOpenImage(url)}
+                    aria-label={label}
+                    className="absolute inset-0 transition hover:opacity-85"
+                  >
+                    <RetryImage src={url} alt="" fill sizes="110px" className="object-cover" />
+                  </button>
+                )}
+              />
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {spec.designs.map((d, j) => (
+                  <button
+                    key={j}
+                    type="button"
+                    onClick={() => onOpenImage(d.url)}
+                    aria-label={`${t("custom.imagesLabel")} ${j + 1}`}
+                    className="tap relative h-14 w-14 overflow-hidden rounded-xl border-2 border-line-2 bg-surface-2 transition hover:border-[var(--c)]"
+                  >
+                    <RetryImage src={d.url} alt="" fill sizes="56px" className="object-cover" />
+                    <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[10px] font-black leading-none tabular-nums text-white">
+                      {designMark(spec.kind, d, t)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <SheetToggle spec={spec} name={[code, "sheet", number, several && i + 1].filter(Boolean).join("-")} />
           </li>
         ))}
       </ul>

@@ -3,7 +3,7 @@
 import { requireAdmin } from "@/lib/auth/dal";
 import { toAsciiDigits } from "@/lib/contact";
 import { getShopReport, type ShopReportResult } from "@/lib/data/visitors";
-import { isDay } from "@/lib/visitors";
+import { isDay, type Period } from "@/lib/visitors";
 import {
   getCustomers,
   getRangeStats,
@@ -31,8 +31,9 @@ export async function loadRangeStatsAction(
   fromIso: string,
   toIso: string,
   grain: RangeGrain,
+  days: Period,
 ): Promise<RangeStats> {
   await requireAdmin();
   if (!GRAINS.includes(grain)) grain = "month";
-  return getRangeStats(fromIso, toIso, grain);
+  return getRangeStats(fromIso, toIso, grain, days);
 }

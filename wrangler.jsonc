@@ -69,6 +69,17 @@
 		"R2_ACCOUNT_ID": "45e06236194cedb375138ace97dbb0cb",
 		"R2_BUCKET": "rofoof-media",
 		"R2_PUBLIC_BASE_URL": "https://media.rofoof.net"
+	},
+	// A push to any branch but main is built as a preview, and `wrangler preview`
+	// refuses to run without this block: that is why every branch build failed.
+	// Nothing above is inherited here, and secrets aren't either, so a preview
+	// shows the shop but can't sign uploads or save what needs the service role.
+	"previews": {
+		"vars": {
+			"R2_ACCOUNT_ID": "45e06236194cedb375138ace97dbb0cb",
+			"R2_BUCKET": "rofoof-media",
+			"R2_PUBLIC_BASE_URL": "https://media.rofoof.net"
+		}
 	}
 	// No "images" binding on purpose: next.config.ts uses a custom loader, so
 	// nothing ever reaches /_next/image and Cloudflare Images is never billed.

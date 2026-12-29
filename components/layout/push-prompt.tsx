@@ -76,7 +76,17 @@ export function PushPrompt() {
     const cancel = whenIdle(sync, 5000);
     window.addEventListener(DEVICE_ORDERS_EVENT, sync);
     document.addEventListener("visibilitychange", onReturn);
+    // Allowed without a tap here: beside the address, or a moment after the
+    // question was answered. Nothing more to press.
+    const watch = new AbortController();
+    navigator.permissions
+      ?.query({ name: "notifications" })
+      .then((status) => status.addEventListener("change", sync, { signal: watch.signal }))
+      .catch(() => {
+        /* a browser that can't say: the next visit finds out */
+      });
     return () => {
+      watch.abort();
       cancel();
       window.removeEventListener(DEVICE_ORDERS_EVENT, sync);
       document.removeEventListener("visibilitychange", onReturn);

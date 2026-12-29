@@ -36,7 +36,7 @@ const signUp = z.object({
     .optional(),
   /** the address this one takes the place of */
   old: endpoint.optional(),
-  /** just turned on: send the first one, and keep the phone only if it takes it */
+  /** just turned on: send the first one, and turn away a phone it can never reach */
   hello: z.boolean().optional(),
 });
 
@@ -79,8 +79,13 @@ export async function POST(request: Request) {
 
   if (hello) {
     const to = lang ?? "ar";
-    const outcome = await deliver({ ...address, ...keys, lang: to }, helloMessage(to));
-    if (outcome !== "sent") return answer({ error: outcome }, 502);
+    const greet = () => deliver({ ...address, ...keys, lang: to }, helloMessage(to));
+    let outcome = await greet();
+    if (outcome === "unreachable") outcome = await greet();
+    // A push service having a bad minute is no reason to turn the phone away: it
+    // is kept, and hears the next message. It used to be, and the customer had
+    // to press again until one got through.
+    if (outcome === "gone" || outcome === "refused") return answer({ error: outcome }, 502);
   }
 
   const { error } = await admin.from("push_subscriptions").upsert({
@@ -98,6 +103,21 @@ export async function POST(request: Request) {
     return answer({ error: "unavailable" }, 503);
   }
   if (replaced) await admin.from("push_subscriptions").delete().eq("endpoint", replaced);
+  return answer({ ok: true });
+}
+
+const trouble = z.object({
+  step: z.enum(["ask", "worker", "key", "subscribe", "save"]),
+  why: z.string().max(40).regex(/^[\w ]*$/),
+});
+
+/** Turning them on didn't work, and this is where it stopped: for our log only. */
+export async function PATCH(request: Request) {
+  if (!fromHere(request)) return answer({ error: "forbidden" }, 403);
+  const parsed = trouble.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return answer({ error: "invalid_input" }, 400);
+  const phone = /iPhone|iPad|Android|Windows|Macintosh/.exec(request.headers.get("user-agent") ?? "")?.[0] ?? "other";
+  console.warn("[push] not turned on:", parsed.data.step, parsed.data.why, phone);
   return answer({ ok: true });
 }
 

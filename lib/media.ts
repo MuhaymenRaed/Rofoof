@@ -128,6 +128,15 @@ export function toCurrentMediaUrl(url: string): string {
 }
 
 /**
+ * Whether this is a customer's picture in our own storage.
+ *
+ * The database asks the same (`is_artwork_url()`), but only about a design's
+ * `url`. A disc medal's back and disc are pictures it doesn't know of, so the
+ * app checks those itself, going in and coming out.
+ */
+export const isArtworkUrl = (url: string) => url.startsWith(`${MEDIA_BASE}/custom-artwork/`);
+
+/**
  * The stored file best matching a requested render width.
  *
  * Returns `url` unchanged for anything untagged — that is the safe default and

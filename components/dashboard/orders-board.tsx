@@ -52,11 +52,15 @@ import {
 } from "@/lib/actions/orders";
 import {
   designMark,
+  designPictures,
+  hasDiscParts,
+  pictureNames,
   requestLineLabel,
   requestSummary,
   splitSpecialItems,
   type OrderItemSpec,
 } from "@/lib/special";
+import { DiscSet } from "@/components/special/disc-set";
 import { RequestHeader } from "@/components/special/order-request";
 import { SheetToggle } from "@/components/special/sheet-toggle";
 import { usePaginatedList } from "@/lib/hooks/use-paginated-list";
@@ -540,8 +544,9 @@ interface ArtworkGroup {
   mixedFinish: boolean;
   /**
    * A special order's line: one sticker sheet, or one run of medals, brooches
-   * or posters. Its designs are `urls`, in the same order, each with a number
-   * of copies (and a size, for brooches) that the grid and the file names carry.
+   * or posters. Its designs' pictures are `urls`, in the same order; a disc
+   * medal has up to three. How many copies of each, and which size, is on the
+   * picture here and in the names of the downloaded files.
    */
   spec?: OrderItemSpec;
   /** which of the order's special requests that line belongs to */
@@ -690,7 +695,7 @@ function OrderDetailsModal({
             mixedFinish: false,
             spec,
           }),
-          spec.designs.map((d) => d.url),
+          spec.designs.flatMap((d) => designPictures(d).map((p) => p.url)),
         );
         continue;
       }
@@ -899,8 +904,9 @@ function OrderDetailsModal({
         out.push({
           folder: many ? g.folder : bothHalves ? "designs" : "",
           urls: g.urls,
-          // The copies go in the file name, where they survive the download.
-          marks: g.spec?.designs.map((d) => `${d.size ? `${d.size}-` : ""}x${d.copies}`),
+          // The copies go in the file name, where they survive the download,
+          // and so does the side of a disc medal.
+          names: g.spec && pictureNames(g.spec.designs),
         });
       }
       if (what !== "designs" && g.printUrls.length > 0) {
@@ -1006,26 +1012,43 @@ function OrderDetailsModal({
           </p>
         )}
 
-        <div className="grid grid-cols-5 gap-2">
-          {g.urls.map((url, i) => (
-            <a
-              key={`${url}-${i}`}
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tap relative aspect-square overflow-hidden rounded-lg border border-line-2 transition hover:opacity-80"
-            >
-              <RetryImage src={url} alt="" fill sizes="72px" className="object-cover" />
-              {/* How many of this design, on the design itself. */}
-              {g.spec?.designs[i] && (
-                <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[11px] font-black tabular-nums text-white">
-                  {designMark(g.spec.kind, g.spec.designs[i], t)}
-                </span>
-              )}
-            </a>
-          ))}
-        </div>
-        {g.spec && <SheetToggle spec={g.spec} />}
+        {g.spec && hasDiscParts(g.spec.designs) ? (
+          <DiscSet
+            designs={g.spec.designs}
+            picture={(url, label) => (
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={label}
+                className="absolute inset-0 transition hover:opacity-80"
+              >
+                <RetryImage src={url} alt="" fill sizes="160px" className="object-cover" />
+              </a>
+            )}
+          />
+        ) : (
+          <div className="grid grid-cols-5 gap-2">
+            {g.urls.map((url, i) => (
+              <a
+                key={`${url}-${i}`}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="tap relative aspect-square overflow-hidden rounded-lg border border-line-2 transition hover:opacity-80"
+              >
+                <RetryImage src={url} alt="" fill sizes="72px" className="object-cover" />
+                {/* How many of this design, on the design itself. */}
+                {g.spec?.designs[i] && (
+                  <span className="absolute inset-x-0 bottom-0 bg-black/70 py-0.5 text-center text-[11px] font-black tabular-nums text-white">
+                    {designMark(g.spec.kind, g.spec.designs[i], t)}
+                  </span>
+                )}
+              </a>
+            ))}
+          </div>
+        )}
+        {g.spec && <SheetToggle spec={g.spec} name={`${order.code}-${g.folder}`} print />}
 
         {/* The production masters for this set, under the pictures
             they belong to. The customer's own tracking page shows the

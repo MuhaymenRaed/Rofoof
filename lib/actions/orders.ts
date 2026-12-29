@@ -13,7 +13,7 @@ import {
   recordCouponRedemption,
   releaseCouponRedemption,
 } from "@/lib/coupon-guard";
-import { toCurrentMediaUrl } from "@/lib/media";
+import { isArtworkUrl, toCurrentMediaUrl } from "@/lib/media";
 import { getAllOrders, type OrdersPage } from "@/lib/data/orders";
 import { mapOrder, type OrderRowWithItems } from "@/lib/data/mappers";
 import { TAGS } from "@/lib/data/tags";
@@ -153,6 +153,8 @@ const MAX_MANUAL_PRICE = 100_000_000;
 
 /* ------------------------------ Place order ---------------------------- */
 
+const discPictureSchema = z.string().url().max(500).transform(toCurrentMediaUrl).refine(isArtworkUrl, "invalid_image_url");
+
 /**
  * A special order (lib/special.ts): the admin's product, the customer's
  * designs. No price anywhere in it — place_order() prices it from
@@ -162,6 +164,10 @@ const specialDesignSchema = z.object({
   url: z.string().url().max(500).transform(toCurrentMediaUrl),
   copies: z.number().int().min(1).max(100),
   size: z.enum(["large", "small"]).optional(),
+  // A disc medal's back and disc. place_order() stores them as they come and
+  // checks only `url`, so whose pictures they are is checked here.
+  back: discPictureSchema.optional(),
+  disc: discPictureSchema.optional(),
 });
 const specialSchema = z
   .object({

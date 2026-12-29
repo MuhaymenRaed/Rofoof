@@ -60,17 +60,25 @@ function write(patch: Memo) {
 
 /* ------------------------------------ state ----------------------------------- */
 
+/**
+ * Why the last try to turn them on didn't: it broke off somewhere, or the phone's
+ * own question was never answered (closed, or asked twice, once for the browser
+ * and once for the shop, as Android does). A refusal is a view of its own.
+ */
+export type PushTrouble = "failed" | "unanswered";
+
 interface State {
   view: PushView;
   /** the shop's own window about it is open */
   open: boolean;
+  trouble: PushTrouble | null;
 }
-const START: State = { view: "unsupported", open: false };
+const START: State = { view: "unsupported", open: false, trouble: null };
 let state = START;
 const listeners = new Set<() => void>();
 function set(patch: Partial<State>) {
   const next = { ...state, ...patch };
-  if (next.view === state.view && next.open === state.open) return;
+  if (next.view === state.view && next.open === state.open && next.trouble === state.trouble) return;
   state = next;
   listeners.forEach((fn) => fn());
 }
@@ -86,7 +94,7 @@ export const pushStore = {
   getServer: () => START,
 };
 export const openPushWindow = () => set({ open: true });
-export const closePushWindow = () => set({ open: false });
+export const closePushWindow = () => set({ open: false, trouble: null });
 
 function look(): PushView {
   if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
@@ -124,11 +132,38 @@ const toText = (b: ArrayBuffer) =>
 const within = <T,>(work: Promise<T>, ms: number) =>
   Promise.race([work, new Promise<never>((_, no) => setTimeout(() => no(new Error("timeout")), ms))]);
 
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
 const JSON_POST = { method: "POST", headers: { "Content-Type": "application/json" } };
 
+/**
+ * The shop's worker, running. Where there is none yet, because the page asked for
+ * it on a connection that dropped, it is asked for again: `ready` alone would
+ * wait for one that isn't coming.
+ */
+async function theWorker(): Promise<ServiceWorkerRegistration> {
+  const have = await navigator.serviceWorker.getRegistration();
+  if (have?.active) return have;
+  await navigator.serviceWorker.register("/sw.js");
+  return navigator.serviceWorker.ready;
+}
+
+/** Have what can be had before the tap, so the tap is only the question and one request. */
+export function preparePush(): void {
+  if (look() !== "ask") return;
+  void shopKey();
+  void theWorker().catch(() => {
+    /* the tap tries again */
+  });
+}
+
+/** How far signing up got: said to the shop when it ends in nothing. */
+type Step = "worker" | "key" | "subscribe" | "save";
+
 /** Sign this phone up, or tell the server what has changed about it. */
-async function connect({ userId, lang }: Who, hello: boolean) {
-  const worker = await within(navigator.serviceWorker.ready, 15_000);
+async function signUp({ userId, lang }: Who, hello: boolean, at: (step: Step) => void) {
+  at("worker");
+  const worker = await within(theWorker(), 12_000);
   let sub = await worker.pushManager.getSubscription();
   const installed = isStandalone();
   const orders = deviceOrders().map(({ code, phone }) => ({ code, phone }));
@@ -137,8 +172,10 @@ async function connect({ userId, lang }: Who, hello: boolean) {
   const memo = read();
   if (!hello && sub && memo.told === about(sub.endpoint) && Date.now() - (memo.at ?? 0) < DAY) return;
 
+  at("key");
   const wanted = await shopKey();
   if (!wanted) throw new Error("not ready");
+  at("subscribe");
   let old: string | undefined;
   if (sub) {
     const has = sub.options?.applicationServerKey;
@@ -150,21 +187,66 @@ async function connect({ userId, lang }: Who, hello: boolean) {
   }
   sub ??= await within(
     worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(wanted) }),
-    30_000,
+    20_000,
   );
+  at("save");
   const res = await fetch("/api/push", {
     ...JSON_POST,
     body: JSON.stringify({ ...sub.toJSON(), lang, installed, orders, old, hello: hello || undefined }),
   });
   if (!res.ok) {
-    // Its push service wouldn't take the first one: an address of no use.
+    // Its push service won't have this address: the next try gets a new one.
     if (res.status === 502) await sub.unsubscribe().catch(() => false);
     throw new Error(`push ${res.status}`);
   }
   write({ told: about(sub.endpoint), at: Date.now(), key: wanted, off: undefined, rest: undefined });
 }
 
-let busy: Promise<void> | null = null;
+/** Where it stopped, and the browser's own name for why. */
+class Stopped extends Error {
+  constructor(
+    readonly step: Step,
+    readonly why: string,
+  ) {
+    super(`${step}: ${why}`);
+  }
+}
+
+/** No new try is begun once this long has gone (ms). */
+const PATIENCE = 30_000;
+
+/**
+ * Sign up, trying again by itself. Any of the steps can fail once and work a
+ * second later: a request lost on the way, a push service that answers "aborted"
+ * the first time it is asked, a permission the browser has only just written
+ * down. Every step finds what the last try left, so going through them again
+ * costs nothing. This used to be left to the customer, one press per hiccup.
+ */
+async function connect(who: Who, hello: boolean) {
+  const began = Date.now();
+  let step: Step = "worker";
+  for (let tries = 1; ; tries++) {
+    try {
+      return await signUp(who, hello, (s) => {
+        step = s;
+      });
+    } catch (e) {
+      if (tries === 3 || Date.now() - began > PATIENCE) throw new Stopped(step, e instanceof Error ? (e.name === "Error" ? e.message : e.name) : "unknown");
+      await pause(tries * 700);
+    }
+  }
+}
+
+/** One at a time: two at once would each replace the other's address. */
+let line: Promise<unknown> = Promise.resolve();
+function inLine(work: () => Promise<void>): Promise<void> {
+  const turn = line.then(work);
+  line = turn.catch(() => {});
+  return turn;
+}
+
+/** A tap is turning them on: nothing else needs to. */
+let enabling = false;
 /** A phone with no push service fails every time: once per visit is enough. */
 let failed = false;
 /**
@@ -172,37 +254,57 @@ let failed = false;
  * server's record of it right, with nothing asked and nothing shown.
  */
 export async function syncPush(who: Who): Promise<void> {
+  if (enabling) return;
   const view = look();
   const allowed = (view === "ask" || view === "on") && Notification.permission === "granted" && !read().off;
   if (allowed && !failed) {
-    await busy;
-    busy = connect(who, false).catch(() => {
+    await inLine(() => connect(who, false)).catch(() => {
       failed = navigator.onLine;
     });
-    await busy;
   }
-  set({ view: look() });
+  // It worked, whatever went wrong before.
+  const now = look();
+  set({ view: now, ...(now === "on" ? { trouble: null } : {}) });
 }
 
-/** Turn them on. Call it straight from a tap: a browser asks for nothing less. */
-export async function enablePush(who: Who): Promise<"on" | "blocked" | "later" | "failed"> {
+/** The phone's answer. Some give one before the person has: the permission
+ *  itself follows a moment later. */
+async function permission(): Promise<NotificationPermission> {
   const answer = await Notification.requestPermission();
-  if (answer !== "granted") {
-    set({ view: look() });
-    return answer === "denied" ? "blocked" : "later";
-  }
-  await busy;
+  if (answer !== "default") return answer;
+  for (let i = 0; i < 8 && Notification.permission === "default"; i++) await pause(250);
+  return Notification.permission;
+}
+
+/**
+ * Turn them on; true once they are. Call it straight from a tap: a browser asks
+ * for nothing less. Where it doesn't work the store says what stands in the way,
+ * and the window shows it.
+ */
+export async function enablePush(who: Who): Promise<boolean> {
+  enabling = true;
+  set({ trouble: null });
+  let trouble: PushTrouble | null = null;
   try {
-    await connect(who, true);
-  } catch {
+    const answer = await permission();
+    if (answer === "granted") await inLine(() => connect(who, true));
+    else if (answer === "default") trouble = "unanswered";
+  } catch (e) {
+    trouble = "failed";
     // A dropped connection puts itself right, silently, on the next visit. What
     // is left is phones with no push service: those aren't asked every day.
     write({ rest: Date.now() + 7 * DAY });
-    set({ view: look() });
-    return "failed";
+    // Only the phone knows where it stopped, and nobody sees its console.
+    const { step, why } = e instanceof Stopped ? e : { step: "ask", why: e instanceof Error ? e.name : "unknown" };
+    fetch("/api/push", { ...JSON_POST, method: "PATCH", keepalive: true, body: JSON.stringify({ step, why: why.slice(0, 40) }) }).catch(() => {
+      /* no connection, which is why, then */
+    });
+  } finally {
+    enabling = false;
   }
-  set({ view: look() });
-  return "on";
+  const view = look();
+  set({ view, trouble });
+  return view === "on";
 }
 
 export async function disablePush(): Promise<void> {
