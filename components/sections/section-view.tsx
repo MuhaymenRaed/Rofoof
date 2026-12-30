@@ -176,7 +176,7 @@ export function SectionView({
           <KindMark kind={custom} />
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] font-extrabold text-ink sm:text-sm">{t(TITLE_KEY[custom])}</span>
-            <span className="mt-0.5 block text-[11px] font-medium text-ink-3 sm:text-xs">{t("section.ownHint")}</span>
+            <span className="mt-0.5 block text-[11px] font-medium text-ink-3 sm:text-xs">{t(custom === "disc" ? "section.ownHintDisc" : "section.ownHint")}</span>
           </span>
           <ChevronEnd size={18} className="shrink-0 text-[var(--c)] transition-transform group-hover:-translate-x-1 ltr:rotate-180 ltr:group-hover:translate-x-1" />
         </Link>

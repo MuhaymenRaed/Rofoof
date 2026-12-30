@@ -36,7 +36,7 @@ export function SpecialCard({
   onEdit?: (p: SpecialProduct) => void;
   /** admins only: the bin, once its question is answered */
   onDelete?: (p: SpecialProduct) => void;
-  /** alone on its row of a phone's two columns: takes both */
+  /** alone on its row of a phone's two columns: takes both, and lies on its side */
   wide?: boolean;
   priority?: boolean;
 }) {
@@ -63,11 +63,11 @@ export function SpecialCard({
         type="button"
         onClick={() => onOpen(product)}
         aria-label={name}
-        className="tap tap-soft flex flex-1 flex-col text-start"
+        className={`tap tap-soft flex flex-1 flex-col text-start ${wide ? "max-sm:flex-row" : ""}`}
       >
         <span
-          className={`relative block aspect-square w-full overflow-hidden bg-[color-mix(in_srgb,var(--c)_8%,var(--surface))] ${
-            wide ? "max-sm:aspect-[2/1]" : ""
+          className={`relative block aspect-square w-full shrink-0 overflow-hidden bg-[color-mix(in_srgb,var(--c)_8%,var(--surface))] ${
+            wide ? "max-sm:w-[45%]" : ""
           }`}
         >
           {cover ? (
@@ -76,12 +76,12 @@ export function SpecialCard({
               alt={name}
               fill
               priority={priority}
-              sizes={`(max-width: 640px) ${wide ? 100 : 50}vw, (max-width: 1024px) 33vw, 240px`}
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 240px"
               className="object-cover transition-transform duration-500 group-hover:scale-105"
             />
           ) : (
             <span className="absolute inset-0 grid place-items-center pt-[8%] transition-transform duration-500 group-hover:scale-105">
-              <span className={product.kind === "sticker" ? "w-[50%]" : "w-[56%]"} style={wide ? { maxWidth: "9rem" } : undefined}>
+              <span className={product.kind === "sticker" ? "w-[50%]" : "w-[56%]"}>
                 {product.kind === "sticker" ? (
                   <SheetPreview size="large" designs={[]} demo />
                 ) : (
@@ -95,9 +95,9 @@ export function SpecialCard({
           </span>
         </span>
 
-        <span className="flex flex-1 flex-col p-3">
+        <span className="flex min-w-0 flex-1 flex-col p-3">
           <span className="line-clamp-2 text-[13px] font-bold leading-snug text-ink">{name}</span>
-          {about && <span className="mt-0.5 line-clamp-1 text-[11px] text-ink-3">{about}</span>}
+          {about && <span className={`mt-0.5 line-clamp-1 text-[11px] text-ink-3 ${wide ? "max-sm:line-clamp-4 max-sm:leading-relaxed" : ""}`}>{about}</span>}
           <span className="mt-auto flex items-end justify-between gap-2 pt-3">
             <span className="min-w-0">
               <span className="flex flex-wrap items-baseline gap-x-1.5 whitespace-nowrap leading-tight">
@@ -114,7 +114,7 @@ export function SpecialCard({
       </button>
 
       {(onEdit || onDelete) && (
-        <span className="absolute end-2 top-2 flex flex-col gap-1.5">
+        <span className={`absolute end-2 top-2 flex flex-col gap-1.5 ${wide ? "max-sm:end-[calc(55%+0.5rem)]" : ""}`}>
           {onEdit && (
             <button type="button" onClick={() => onEdit(product)} aria-label={`${t("dash.special.edit")}: ${name}`} className={`${ADMIN_BUTTON} hover:text-[var(--c)]`}>
               <Pencil size={15} />

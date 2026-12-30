@@ -2,7 +2,6 @@
 
 import { useCatalog } from "@/components/providers/store-provider";
 import { QtyStepper } from "@/components/ui/qty-stepper";
-import { RetryImage } from "@/components/ui/retry-image";
 import { SizeToggle } from "@/components/special/builder-parts";
 import type { PieceSize } from "@/lib/special";
 
@@ -39,50 +38,54 @@ export function SizeForAll({
   );
 }
 
-/** One picked thing: how many large and how many small. */
+/** How many large and how many small of one thing: side by side, or one above the
+ *  other at the foot of a design's own card. */
 export function SizeCounts({
   picks,
   onChange,
   max,
-  image,
-  name,
   prices,
+  name,
+  inCard = false,
 }: {
   picks: Picks;
   onChange: (picks: Picks) => void;
   /** of both sizes together: they are made from one stock */
   max: number;
-  /** of a design in a package; a product by itself needs neither */
-  image?: string;
+  /** what one costs, in words */
+  prices: Record<PieceSize, string>;
+  /** of the design; a product by itself needs none */
   name?: string;
-  prices?: Record<PieceSize, string>;
+  inCard?: boolean;
 }) {
   const { t } = useCatalog();
   return (
-    <div role="group" aria-label={name ?? t("product.sizeEach")} className="flex items-center gap-2.5">
-      {image && (
-        <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-line-2 bg-surface-2">
-          <RetryImage src={image} alt="" fill sizes="48px" className="object-cover" />
-        </span>
-      )}
-      <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-        {SIZES.map((s) => (
-          <div key={s} role="group" aria-label={t(`special.brooch.${s}`)}>
-            <p className={`mb-1 flex items-baseline justify-between gap-1 px-0.5 text-[11px] font-bold ${picks[s] > 0 ? "text-ink" : "text-ink-3"}`}>
-              {t(`special.brooch.${s}`)}
-              {prices && <span className="tabular-nums text-ink-3">{prices[s]}</span>}
-            </p>
-            <QtyStepper
-              fluid
-              size="sm"
-              min={0}
-              value={picks[s]}
-              max={max - (picks.large + picks.small - picks[s])}
-              onChange={(n) => onChange({ ...picks, [s]: n })}
-            />
-          </div>
-        ))}
-      </div>
+    <div
+      role="group"
+      aria-label={name ?? t("product.sizeEach")}
+      className={inCard ? "divide-y divide-line-2 border-t border-line-2 bg-surface" : "grid grid-cols-2 gap-2"}
+    >
+      {SIZES.map((s) => (
+        <div key={s} role="group" aria-label={t(`special.brooch.${s}`)} className={inCard ? "px-1 pt-1.5" : ""}>
+          <p
+            className={`flex items-baseline justify-between gap-1 text-[11px] font-bold ${inCard ? "px-1" : "mb-1 px-0.5"} ${
+              picks[s] > 0 ? "text-ink" : "text-ink-2"
+            }`}
+          >
+            {t(`special.brooch.${s}`)}
+            <span className="font-semibold tabular-nums text-ink-2">{prices[s]}</span>
+          </p>
+          <QtyStepper
+            bare={inCard}
+            fluid
+            size="sm"
+            min={0}
+            value={picks[s]}
+            max={max - (picks.large + picks.small - picks[s])}
+            onChange={(n) => onChange({ ...picks, [s]: n })}
+          />
+        </div>
+      ))}
     </div>
   );
 }

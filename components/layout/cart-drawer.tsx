@@ -1009,9 +1009,7 @@ export function CartDrawer() {
                         </div>
                       )}
                       <div className="mt-auto flex items-center justify-between pt-2">
-                        {/* Quantities are chosen here, not on the package
-                            thumbnails, so this is where the ceiling shows: the
-                            + stops at whatever is left of this exact design. */}
+                        {/* The + stops at whatever is left of this exact design. */}
                         <QtyStepper
                           value={line.qty}
                           onChange={(q) => setQty(key, q)}

@@ -264,8 +264,13 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
     />
   );
 
-  /** The most there can be of one thing, both sizes together. */
-  const ceilingOf = (id: string) => stockCeilingFor(product, id || undefined) ?? MAX_LINE_QTY;
+  /** The most there can be of one thing, both sizes together: none of a design
+   *  that has run out. */
+  const ceilingOf = (id: string) => {
+    const item = product.items.find((it) => it.id === id);
+    if (item && !itemInStock(item)) return 0;
+    return stockCeilingFor(product, id || undefined) ?? MAX_LINE_QTY;
+  };
 
   function setPicks(id: string, next: Picks) {
     // Every way of counting stops at the stock by itself; the cap is here too,
@@ -293,9 +298,12 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
   /** The one size everything is, or null when some are large and some small. */
   const oneSize =
     SIZES.find((s) => picked.every((it) => picksOf(it.id)[s] === countOf(picksOf(it.id))) && (picked.length > 0 || s === newSize)) ?? null;
-  /** What one costs in a size, before any discount: "from" where designs differ. */
+  /** What one costs in a size, before any discount. Priced by count, every design
+   *  costs what the ladder says, and less as more are picked. */
+  const unitIn = (item: ProductItem | null, size: PieceSize) => volumeUnit ?? listUnit(product, 1, { item, size });
+  /** The same of the whole product: "from" where designs differ. */
   const priceIn = (size: PieceSize) => {
-    const each = things.map((item) => volumeUnit ?? listUnit(product, 1, { item, size }));
+    const each = things.map((item) => unitIn(item, size));
     const from = Math.min(...each);
     return `${from < Math.max(...each) ? `${t("product.from")} ` : ""}${formatPrice(from, lang)}`;
   };
@@ -503,17 +511,17 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                 {selectedCount} {t("cart.pieces")}
               </span>
             </p>
-            <div className="grid grid-cols-4 gap-2">
+            {/* Two sizes are counted in the card itself, which needs more room. */}
+            <div className={`grid gap-2 ${twoSizes ? "grid-cols-3 sm:grid-cols-5 md:grid-cols-3" : "grid-cols-4"}`}>
               {product.items.map((it) => {
                 const on = countOf(picksOf(it.id)) > 0;
                 const itemName = lang === "ar" ? it.nameAr : it.nameEn;
-                // Volume-priced: every design costs the current tier price,
-                // which drops as the buyer picks more.
-                const itemPrice = volumeUnit ?? listUnit(product, 1, { item: it, size: newSize });
+                const priceOf = (size: PieceSize) => unitIn(it, size).toLocaleString("en-US");
                 const out = !itemInStock(it);
                 return (
                   <div
                     key={it.id}
+                    onMouseEnter={() => setPreviewId(it.id)}
                     className={`relative overflow-hidden rounded-xl border-2 transition ${
                       out ? "border-line-2 opacity-55 grayscale" : on ? "border-brand" : "border-line-2"
                     }`}
@@ -521,11 +529,12 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                     <button
                       type="button"
                       onClick={() => setPicks(it.id, on ? NO_PICKS : { ...NO_PICKS, [newSize]: 1 })}
-                      onMouseEnter={() => setPreviewId(it.id)}
                       aria-label={itemName || name}
                       aria-pressed={on}
                       disabled={out}
-                      className="tap block aspect-square w-full disabled:cursor-not-allowed"
+                      /* relative: what lies over the picture stays off the
+                         counters under it, or it would take their taps. */
+                      className={`tap block aspect-square w-full disabled:cursor-not-allowed ${twoSizes ? "relative" : ""}`}
                     >
                       <RetryImage
                         src={it.imageUrl}
@@ -575,39 +584,28 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                         </span>
                       )}
                     </button>
-                    <div className="flex items-center justify-between bg-surface px-1.5 py-1">
-                      <span className="text-[9px] font-black" style={{ color: "var(--c)" }}>
-                        {itemPrice.toLocaleString("en-US")}
-                      </span>
-                      {/* No stepper here. Picking designs and counting them are
-                          two different jobs, and a pair of 16px buttons under a
-                          thumbnail is a poor place to do the second one. The
-                          tile is purely "do I want this design", answered by
-                          tapping it; they are counted in the cart, or below
-                          where there is a size to choose too. */}
-                    </div>
+                    {twoSizes ? (
+                      <SizeCounts
+                        inCard
+                        name={itemName || name}
+                        picks={picksOf(it.id)}
+                        max={ceilingOf(it.id)}
+                        prices={{ large: priceOf("large"), small: priceOf("small") }}
+                        onChange={(next) => setPicks(it.id, next)}
+                      />
+                    ) : (
+                      /* No stepper: with one size the tile only asks "do I want
+                         this design", and the cart is where it is counted. */
+                      <div className="flex items-center justify-between bg-surface px-1.5 py-1">
+                        <span className="text-[9px] font-black" style={{ color: "var(--c)" }}>
+                          {priceOf("large")}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
-            {twoSizes && picked.length > 0 && (
-              <div className="mt-4">
-                <p className="mb-2 text-xs font-bold text-ink-2">{t("product.sizeEach")}</p>
-                <ul className="divide-y divide-line-2 rounded-2xl border border-line-2 px-2.5">
-                  {picked.map((it) => (
-                    <li key={it.id} className="py-2.5">
-                      <SizeCounts
-                        image={it.imageUrl}
-                        name={(lang === "ar" ? it.nameAr : it.nameEn) || name}
-                        picks={picksOf(it.id)}
-                        max={ceilingOf(it.id)}
-                        onChange={(next) => setPicks(it.id, next)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
         )}
 
