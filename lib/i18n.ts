@@ -1992,6 +1992,7 @@ export const dict = {
   "section.byTheme": { ar: "حسب الاهتمام", en: "By interest" },
   "section.edit": { ar: "تعديل القسم", en: "Edit section" },
   "section.ownHint": { ar: "من صورك أنت، وتشاهد المعاينة قبل الطلب.", en: "From your own pictures, with a preview before you order." },
+  "section.ownHintDisc": { ar: "اكتب اسم اللعبة والجهاز، ونحن نصمم الغلاف.", en: "Name the game and the device, and we design the cover." },
   "section.count": { ar: "{n} منتج", en: "{n} products" },
   "section.empty": { ar: "منتجات هذا القسم في الطريق.", en: "Products for this section are on the way." },
   "section.browseStore": { ar: "تصفّح المتجر كاملاً", en: "Browse the whole store" },

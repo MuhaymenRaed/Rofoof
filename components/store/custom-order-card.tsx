@@ -38,14 +38,14 @@ export function CustomOrderCard() {
       <span className="absolute inset-0 rounded-[var(--radius-card)]" style={{ borderColor: "var(--c)" }} />
 
       {/* Visual area — same aspect as product images */}
-      <span className="relative grid aspect-square w-full place-items-center">
+      <span className="relative flex aspect-square w-full flex-col items-center justify-center gap-3 p-2">
         <span
-          className="-mt-6 grid h-16 w-16 place-items-center rounded-2xl text-white shadow-lg transition group-hover:scale-110"
+          className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl text-white shadow-lg transition group-hover:scale-110"
           style={{ background: "var(--c)" }}
         >
           <Sparkles size={30} />
         </span>
-        <span className="absolute inset-x-2 bottom-2.5 flex flex-wrap justify-center gap-1">
+        <span className="flex flex-wrap justify-center gap-1">
           {kinds.map((k) => (
             <span
               key={k}
