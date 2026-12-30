@@ -222,6 +222,13 @@ the order lines. Count and add up in SQL (`shop_report()`,
   nothing is open and the hand has paused. An iPhone has notifications only for
   the installed app.
 
+- **Ask `"serviceWorker" in navigator`, never `if (!navigator.serviceWorker)`.**
+  Turbopack takes the object for always there and drops the second check from the
+  build, though the source still has it. Instagram's browser on an iPhone has no
+  service workers, so the bell broke every page there for three days while
+  everything else looked fine. Test such a thing on the built site, in WebKit, with
+  `serviceWorker` deleted from `Navigator.prototype`.
+
 # Music and the font
 
 - One player for the life of the app (`lib/sound-player.ts`), with two audio
