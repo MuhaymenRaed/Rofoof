@@ -7,6 +7,7 @@ import {
   type ProductItem,
   type VolumeTier,
 } from "./products";
+import type { PieceSize } from "./special";
 
 /**
  * Client-side mirror of the server pricing engine (place_order in 0012).
@@ -20,6 +21,8 @@ import {
 export interface LineSelection {
   item?: ProductItem | null;
   waterproof?: boolean;
+  /** large unless it says otherwise; means nothing on a product in one size */
+  size?: PieceSize;
   /** override base unit for volume-priced products (global by-count tier) */
   volumeUnit?: number;
 }
@@ -143,6 +146,14 @@ export function applyProductDiscount(
   return Math.min(afterPct, afterFixed);
 }
 
+/** What one costs before any add-on or discount, the global ladder aside:
+ *  per-product tier → small price → item/product price. */
+export function listUnit(product: Product, qty: number, sel: LineSelection): number {
+  if (product.kind === "tiered") return tierUnitPrice(product, qty);
+  const small = product.twoSizes && sel.size === "small" ? product.priceSmall : undefined;
+  return small ?? sel.item?.price ?? product.price;
+}
+
 /**
  * Unit price for one cart line, mirroring the server:
  *  base (tier / item / product) → plus waterproof surcharge → minus discount.
@@ -158,13 +169,7 @@ export function unitPriceFor(
   offers: Offer[],
   now: number | null = Date.now(),
 ): number {
-  // base: volume tier (if provided) → per-product tier → item/product price
-  let unit =
-    sel.volumeUnit != null
-      ? sel.volumeUnit
-      : product.kind === "tiered"
-        ? tierUnitPrice(product, qty)
-        : sel.item?.price ?? product.price;
+  let unit = sel.volumeUnit ?? listUnit(product, qty, sel);
 
   if (sel.waterproof && product.waterproof) unit += product.waterproofSurcharge;
 

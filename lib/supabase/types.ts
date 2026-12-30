@@ -222,6 +222,9 @@ export interface Database {
           music_title?: string | null;
           /** absent until docs/00-RUN-THIS.sql has been run */
           music_volume?: number | null;
+          /** large and small; absent until docs/00-RUN-THIS.sql has been run */
+          two_sizes?: boolean | null;
+          price_small?: number | null;
           color: string;
           category_code: string;
           badge: BadgeType | null;
@@ -264,6 +267,8 @@ export interface Database {
           music_url?: string;
           music_title?: string;
           music_volume?: number;
+          two_sizes?: boolean;
+          price_small?: number | null;
           color?: string;
           category_code: string;
           badge?: BadgeType | null;

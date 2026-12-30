@@ -3,13 +3,13 @@
 import { useCatalog } from "@/components/providers/store-provider";
 import { RetryImage } from "@/components/ui/retry-image";
 import { ExpandableNote } from "@/components/ui/expandable-note";
-import { DiscSet } from "@/components/special/disc-set";
+import { DiscCard } from "@/components/special/disc-card";
 import { KindMark } from "@/components/special/kind-mark";
 import { SheetToggle } from "@/components/special/sheet-toggle";
 import { Droplet } from "@/components/icons";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR, type OrderItem } from "@/lib/products";
-import { designMark, hasDiscParts, requestLineLabel, requestSummary, type SpecialRequest } from "@/lib/special";
+import { designMark, requestCount, requestLineLabel, requestSummary, type SpecialRequest } from "@/lib/special";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
 
@@ -17,10 +17,13 @@ type CSSVars = React.CSSProperties & Record<string, string>;
 export function RequestHeader({
   request,
   number,
+  brief = false,
 }: {
   request: SpecialRequest<OrderItem>;
   /** which of the order's special requests this is, when there are several */
   number?: number;
+  /** a disc's name is written right below, so it isn't said here */
+  brief?: boolean;
 }) {
   const { t, lang } = useCatalog();
   return (
@@ -38,7 +41,7 @@ export function RequestHeader({
             {t("special.badge")}
             {number !== undefined && ` ${number}`}
           </b>{" "}
-          {requestSummary(request, t)}
+          {(brief ? requestCount : requestSummary)(request, t)}
         </p>
         {request.waterproof && (
           <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-bold text-sky-600">
@@ -75,7 +78,7 @@ export function OrderRequest({
       style={{ "--c": CUSTOM_ORDER_COLOR } as CSSVars}
       className="overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--c)_40%,transparent)]"
     >
-      <RequestHeader request={request} number={number} />
+      <RequestHeader request={request} number={number} brief />
       <ul className="divide-y divide-line-2 border-t border-line-2">
         {request.lines.map(({ item, spec }, i) => (
           <li key={i} className="p-3.5">
@@ -85,9 +88,9 @@ export function OrderRequest({
                 {several && <span className="shrink-0 tabular-nums text-ink-2">{formatPrice(item.lineTotal, lang)}</span>}
               </p>
             )}
-            {hasDiscParts(spec.designs) ? (
-              <DiscSet
-                designs={spec.designs}
+            {spec.disc ? (
+              <DiscCard
+                disc={spec.disc}
                 picture={(url, label) => (
                   <button
                     type="button"
@@ -95,7 +98,7 @@ export function OrderRequest({
                     aria-label={label}
                     className="absolute inset-0 transition hover:opacity-85"
                   >
-                    <RetryImage src={url} alt="" fill sizes="110px" className="object-cover" />
+                    <RetryImage src={url} alt="" fill sizes="80px" className="object-cover" />
                   </button>
                 )}
               />

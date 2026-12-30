@@ -65,6 +65,13 @@ const KINDS: { id: ProductKind; key: DictKey }[] = [
   { id: "package", key: "dash.kind.package" },
 ];
 
+/** What to say when a product was saved without something the database has no place for yet. */
+const WARNING_KEY = {
+  print_images_missing: "dash.printMigration",
+  music_missing: "dash.product.musicMigration",
+  sizes_missing: "dash.product.sizesMigration",
+} as const;
+
 const DEFAULT_TIERS = [
   { minQty: "1", unitPrice: "4000" },
   { minQty: "2", unitPrice: "3500" },
@@ -226,6 +233,10 @@ export function ProductEditorModal({
   const [waterproof, setWaterproof] = useState(false);
   const [surcharge, setSurcharge] = useState("0");
   const [allowCustom, setAllowCustom] = useState(false);
+  /** sold large and small; null = not chosen, so a new brooch is and the rest aren't */
+  const [sizesChoice, setSizesChoice] = useState<boolean | null>(null);
+  /** a small one's price; "" = the same as a large one's */
+  const [smallPrice, setSmallPrice] = useState("");
   /** the mp3 that plays while the product's window is open */
   const [music, setMusic] = useState<Track>(NO_TRACK);
   const [musicBusy, setMusicBusy] = useState(false);
@@ -319,6 +330,8 @@ export function ProductEditorModal({
     setWaterproof(product?.waterproof ?? false);
     setSurcharge(String(product?.waterproofSurcharge ?? 0));
     setAllowCustom(product?.allowCustomImage ?? false);
+    setSizesChoice(product ? (product.twoSizes ?? false) : null);
+    setSmallPrice(product?.priceSmall != null ? String(product.priceSmall) : "");
     setMusic({
       url: product?.musicUrl ?? "",
       title: product?.musicTitle ?? "",
@@ -478,6 +491,7 @@ export function ProductEditorModal({
   const allSubs = [...storeSubcategories, ...extraSubs];
   const visibleSubs = allSubs.filter((s) => selectedCats.includes(s.categoryCode));
   const waterproofEligible = canBeWaterproof(selectedCats);
+  const twoSizes = sizesChoice ?? selectedCats.includes("brooches");
   const customEligible = selectedCats.includes("posters");
   const isPackage = kind === "package";
   const isTiered = kind === "tiered";
@@ -928,6 +942,8 @@ export function ProductEditorModal({
       const stockToSave = initialStock !== null && stock === initialStock ? null : stockNum;
       const surchargeNum = waterproofEligible ? Math.max(0, Number(surcharge) || 0) : 0;
       const isWaterproof = waterproofEligible ? waterproof : false;
+      // By count, both sizes cost what the count says.
+      const small = twoSizes && !volumePriced && smallPrice.trim() !== "" ? Math.max(0, Math.round(Number(smallPrice)) || 0) : null;
       const allowsCustom = customEligible ? allowCustom : false;
       const color =
         product?.color ?? PALETTE[Math.abs((nameAr.length + nameEn.length) % PALETTE.length)];
@@ -998,6 +1014,10 @@ export function ProductEditorModal({
         waterproof: isWaterproof,
         waterproofSurcharge: surchargeNum,
         allowCustomImage: allowsCustom,
+        // Only when it changed, for the same reason as the music.
+        ...(twoSizes !== (product?.twoSizes ?? false) || small !== (product?.priceSmall ?? null)
+          ? { sizes: { two: twoSizes, small } }
+          : {}),
         kind,
         items: itemsPayload,
         tiers: tiersPayload,
@@ -1017,8 +1037,9 @@ export function ProductEditorModal({
       // the modal left open, because the admin would otherwise walk away
       // believing those files are attached. Pressing Save again after running
       // the migration finishes the job — see `createdId`.
-      if (res.warning) {
-        setWarning(t(res.warning === "music_missing" ? "dash.product.musicMigration" : "dash.printMigration"));
+      // Two sizes nobody asked for, on a new brooch, are nothing to stop at.
+      if (res.warning && !(res.warning === "sizes_missing" && sizesChoice === null)) {
+        setWarning(t(WARNING_KEY[res.warning]));
         return;
       }
 
@@ -1078,6 +1099,8 @@ export function ProductEditorModal({
         waterproof: isWaterproof,
         waterproofSurcharge: surchargeNum,
         allowCustomImage: allowsCustom,
+        twoSizes: twoSizes && res.warning !== "sizes_missing",
+        priceSmall: small ?? undefined,
         kind,
         items: itemsPayload.map((it) => ({
           id: it.id ?? crypto.randomUUID(),
@@ -1635,7 +1658,7 @@ export function ProductEditorModal({
               number with nothing behind it. It stays for one-photo products,
               where the product IS the thing being counted. */}
           <div className={`grid gap-3 ${isPackage ? "grid-cols-1" : "grid-cols-2"}`}>
-            <Field label={t("dash.fieldPrice")}>
+            <Field label={t(twoSizes && !isPackage ? "dash.special.priceBig" : "dash.fieldPrice")}>
               <input
                 type="number"
                 min={0}
@@ -1656,6 +1679,38 @@ export function ProductEditorModal({
                 />
               </Field>
             )}
+          </div>
+
+          {/* Large and small. Every design keeps its own price for the large one. */}
+          <div className="space-y-2 rounded-xl border border-line-2 bg-surface-2/40 p-3">
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block text-[13px] font-semibold text-ink">{t("dash.product.twoSizes")}</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-ink-3">{t("dash.product.twoSizesHint")}</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={twoSizes}
+                onChange={(e) => setSizesChoice(e.target.checked)}
+                className="h-4 w-4 shrink-0 accent-brand"
+              />
+            </label>
+            {twoSizes &&
+              (volumePriced ? (
+                <p className="text-[11px] font-semibold text-ink-2">{t("dash.product.smallByCount")}</p>
+              ) : (
+                <Field label={t(isPackage ? "dash.product.smallEach" : "dash.special.priceLittle")}>
+                  <input
+                    type="number"
+                    min={0}
+                    value={smallPrice}
+                    onChange={(e) => setSmallPrice(e.target.value)}
+                    placeholder={(isPackage && rows.find((r) => r.price)?.price) || price}
+                    className="dash-input"
+                  />
+                  <span className="mt-1 block text-[11px] text-ink-3">{t("dash.product.smallSame")}</span>
+                </Field>
+              ))}
           </div>
 
           {/* Discount — a segmented control picks the unit, so the value field

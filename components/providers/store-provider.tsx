@@ -27,6 +27,7 @@ import { stockCeilingFor } from "@/lib/products";
 import {
   specialLineTotal,
   specialLineUnits,
+  type PieceSize,
   type SpecialCartLine,
   type SpecialProduct,
 } from "@/lib/special";
@@ -48,6 +49,8 @@ export interface CartLine {
   itemId?: string;
   qty: number;
   waterproof?: boolean;
+  /** of a product sold in two sizes; absent = large */
+  size?: PieceSize;
   customImageUrl?: string;
   note?: string;
 }
@@ -65,6 +68,7 @@ export interface RemovedCartLine {
 export interface AddToCartOptions {
   itemId?: string;
   waterproof?: boolean;
+  size?: PieceSize;
   customImageUrl?: string;
   note?: string;
 }
@@ -77,9 +81,24 @@ export interface AddToCartOptions {
  */
 export const MAX_LINE_QTY = 99;
 
-/** Identity of a cart line: same product + item + waterproof merge together. */
-export function cartLineKey(l: Pick<CartLine, "id" | "itemId" | "waterproof">): string {
-  return `${l.id}::${l.itemId ?? ""}::${l.waterproof ? "wp" : ""}`;
+/** Identity of a cart line: same product + item + waterproof + size merge together. */
+export function cartLineKey(l: Pick<CartLine, "id" | "itemId" | "waterproof" | "size">): string {
+  return `${l.id}::${l.itemId ?? ""}::${l.waterproof ? "wp" : ""}${l.size === "small" ? "::small" : ""}`;
+}
+
+/**
+ * The most one line can hold. Lines of the same thing, a large one and a small
+ * one, are made from one stock, so what the others hold is not there to take.
+ */
+export function lineCeiling(cart: CartLine[], line: CartLine, product: Product | undefined): number {
+  const stock = stockCeilingFor(product, line.itemId);
+  if (stock == null) return MAX_LINE_QTY;
+  const key = cartLineKey(line);
+  const others = cart.reduce(
+    (n, l) => (l.id === line.id && l.itemId === line.itemId && cartLineKey(l) !== key ? n + l.qty : n),
+    0,
+  );
+  return Math.min(MAX_LINE_QTY, Math.max(0, stock - others));
 }
 
 export interface AnnouncementSettings {
@@ -133,6 +152,8 @@ interface StoreContextValue {
   cartSubtotal: number;
   addToCart: (id: string, qty?: number, opts?: AddToCartOptions) => void;
   setQty: (lineKey: string, qty: number) => void;
+  /** Make a line large or small. It joins the line that is that already. */
+  setLineSize: (lineKey: string, size: PieceSize) => void;
   removeFromCart: (lineKey: string) => void;
   clearCart: () => void;
   /** Lines dropped because the catalogue stopped offering them. */
@@ -199,6 +220,7 @@ type ActionsValue = Pick<
   | "toggleLang"
   | "addToCart"
   | "setQty"
+  | "setLineSize"
   | "removeFromCart"
   | "clearCart"
   | "clearRemovedLines"
@@ -657,15 +679,15 @@ export function StoreProvider({
           itemId: opts?.itemId,
           qty,
           waterproof: opts?.waterproof,
+          size: opts?.size,
           customImageUrl: opts?.customImageUrl,
           note: opts?.note,
         };
         // Adding the same line again ADDS to it, so the ceiling has to be
         // checked on the way in too — otherwise pressing "add" five times gets
         // past a cap the stepper would have refused in one step.
-        const ceiling = stockCeilingFor(productMap.get(id), opts?.itemId);
-        const cap = (n: number) =>
-          Math.min(ceiling == null ? n : Math.min(n, ceiling), MAX_LINE_QTY);
+        const ceiling = lineCeiling(prev, next, productMap.get(id));
+        const cap = (n: number) => Math.min(n, ceiling);
         const key = cartLineKey(next);
         const existing = prev.find((l) => cartLineKey(l) === key);
         if (existing) {
@@ -680,7 +702,7 @@ export function StoreProvider({
               : l,
           );
         }
-        return [...prev, { ...next, qty: cap(qty) }];
+        return ceiling > 0 ? [...prev, { ...next, qty: cap(qty) }] : prev;
       });
     },
     [productMap],
@@ -699,19 +721,32 @@ export function StoreProvider({
           ? prev.filter((l) => cartLineKey(l) !== lineKey)
           : prev.map((l) => {
               if (cartLineKey(l) !== lineKey) return l;
-              const ceiling = stockCeilingFor(productMap.get(l.id), l.itemId);
-              return {
-                ...l,
-                qty: Math.min(
-                  ceiling == null ? qty : Math.min(qty, ceiling),
-                  MAX_LINE_QTY,
-                ),
-              };
+              return { ...l, qty: Math.max(1, Math.min(qty, lineCeiling(prev, l, productMap.get(l.id)))) };
             }),
       );
     },
     [productMap],
   );
+
+  const setLineSize = useCallback((lineKey: string, size: PieceSize) => {
+    setCart((prev) => {
+      const line = prev.find((l) => cartLineKey(l) === lineKey);
+      if (!line) return prev;
+      const next = { ...line, size };
+      const key = cartLineKey(next);
+      if (key === lineKey) return prev;
+      const twin = prev.find((l) => cartLineKey(l) === key);
+      if (!twin) return prev.map((l) => (l === line ? next : l));
+      // Both were already counted against the stock, so together they fit it.
+      const both = {
+        ...twin,
+        qty: Math.min(MAX_LINE_QTY, twin.qty + line.qty),
+        note: twin.note ?? line.note,
+        customImageUrl: twin.customImageUrl ?? line.customImageUrl,
+      };
+      return prev.filter((l) => l !== line).map((l) => (l === twin ? both : l));
+    });
+  }, []);
 
   const removeFromCart = useCallback((lineKey: string) => {
     setCart((prev) => prev.filter((l) => cartLineKey(l) !== lineKey));
@@ -844,7 +879,7 @@ export function StoreProvider({
       return linePricing(
         p,
         line.qty,
-        { item, waterproof: line.waterproof, volumeUnit },
+        { item, waterproof: line.waterproof, size: line.size, volumeUnit },
         offers,
         now,
       );
@@ -890,6 +925,7 @@ export function StoreProvider({
       toggleLang,
       addToCart,
       setQty,
+      setLineSize,
       removeFromCart,
       clearCart,
       clearRemovedLines,
@@ -916,6 +952,7 @@ export function StoreProvider({
       toggleLang,
       addToCart,
       setQty,
+      setLineSize,
       removeFromCart,
       clearCart,
       clearRemovedLines,

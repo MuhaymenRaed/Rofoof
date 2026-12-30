@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { RetryImage } from "@/components/ui/retry-image";
-import { useStore, cartLineKey } from "@/components/providers/store-provider";
+import { useStore, cartLineKey, lineCeiling } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import { rememberOrder } from "@/lib/device-orders";
 import {
@@ -22,8 +22,9 @@ import {
 import { GuestBenefitsCard } from "@/components/checkout/guest-benefits-card";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { ExpandableNote } from "@/components/ui/expandable-note";
+import { PieceSizes } from "@/components/special/builder-parts";
 import { SpecialCartRow } from "@/components/special/special-cart-row";
-import { soldDesigns } from "@/lib/special";
+import { soldDesigns, soldDisc } from "@/lib/special";
 import { formatPrice } from "@/lib/format";
 import {
   cartDiscountFor,
@@ -35,7 +36,6 @@ import {
   CUSTOM_TYPE_LABEL,
   MANUAL_ORDER_COLOR,
   deliveryFeeFor,
-  stockCeilingFor,
 } from "@/lib/products";
 import { provinceCodes, provinceLabelKey } from "@/lib/provinces";
 import { placeOrderAction, findRecentOrderAction } from "@/lib/actions/orders";
@@ -91,6 +91,7 @@ export function CartDrawer() {
     cartCount,
     cartSubtotal,
     setQty,
+    setLineSize,
     removeFromCart,
     clearCart,
     removedLines,
@@ -394,6 +395,7 @@ export function CartDrawer() {
           itemId: l.itemId ?? null,
           qty: l.qty,
           waterproof: l.waterproof ?? false,
+          size: getProduct(l.id)?.twoSizes ? (l.size ?? "large") : undefined,
           customImageUrl: l.customImageUrl ?? null,
           note: l.note ?? null,
         })),
@@ -413,7 +415,11 @@ export function CartDrawer() {
           specialId: l.specialId,
           waterproof: l.waterproof,
           note: l.note,
-          ...(l.sheets ? { sheets: l.sheets } : { designs: soldDesigns(l, getSpecial(l.specialId)) }),
+          ...(l.sheets
+            ? { sheets: l.sheets }
+            : l.disc
+              ? { disc: soldDisc(l, getSpecial(l.specialId)) }
+              : { designs: soldDesigns(l, getSpecial(l.specialId)) }),
           manualTotal: l.manualTotal ?? null,
         })),
       });
@@ -993,6 +999,15 @@ export function CartDrawer() {
                           className="mt-1.5 text-[10px] text-ink-3"
                         />
                       )}
+                      {product.twoSizes && (
+                        <div className="mt-2 w-32">
+                          <PieceSizes
+                            kind="brooch"
+                            size={line.size ?? "large"}
+                            onSize={(size) => setLineSize(key, size)}
+                          />
+                        </div>
+                      )}
                       <div className="mt-auto flex items-center justify-between pt-2">
                         {/* Quantities are chosen here, not on the package
                             thumbnails, so this is where the ceiling shows: the
@@ -1001,10 +1016,7 @@ export function CartDrawer() {
                           value={line.qty}
                           onChange={(q) => setQty(key, q)}
                           min={1}
-                          max={
-                            stockCeilingFor(getProduct(line.id), line.itemId) ??
-                            undefined
-                          }
+                          max={lineCeiling(cart, line, product)}
                           size="sm"
                         />
                         <span className="flex flex-col items-end leading-tight">

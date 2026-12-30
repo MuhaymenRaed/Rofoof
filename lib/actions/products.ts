@@ -91,6 +91,8 @@ const upsertProductSchema = z.object({
   waterproof: z.boolean().optional().default(false),
   waterproofSurcharge: z.number().int().min(0).max(100000).optional().default(0),
   allowCustomImage: z.boolean().optional().default(false),
+  /** large and small, and what a small one costs (null = the same); absent = as stored */
+  sizes: z.object({ two: z.boolean(), small: z.number().int().min(0).max(10_000_000).nullable() }).optional(),
   kind: z.enum(["standard", "package", "tiered"]).optional().default("standard"),
   /** package contents; existing items carry their id, new ones don't */
   items: z
@@ -259,9 +261,10 @@ export interface UpsertProductResult {
    * so the print masters the admin just uploaded are sitting in the bucket
    * unreferenced. Reported rather than swallowed: the files are real work and
    * the admin would otherwise believe they are attached. `music_missing` is the
-   * same for the product's mp3 (docs/00-RUN-THIS.sql).
+   * same for the product's mp3, `sizes_missing` for its two sizes
+   * (docs/00-RUN-THIS.sql).
    */
-  warning?: "print_images_missing" | "music_missing";
+  warning?: "print_images_missing" | "music_missing" | "sizes_missing";
 }
 
 /** Create or fully update a product (admin). Categories replace the whole set. */
@@ -343,12 +346,19 @@ export async function upsertProductAction(
   // product would not save at all on an un-migrated database.
   let warning: UpsertProductResult["warning"];
   let extra: Record<string, unknown> = {
+    ...(p.sizes ? { two_sizes: p.sizes.two, price_small: p.sizes.two ? p.sizes.small : null } : {}),
     ...(printImages ? { print_images: printImages } : {}),
     ...(p.music
       ? { music_url: p.music.url, music_title: p.music.url ? p.music.title : "", music_volume: p.music.volume }
       : {}),
   };
   let { error } = await save(extra);
+  if ("two_sizes" in extra && isMissingColumn(error, /two_sizes|price_small/)) {
+    if (p.sizes?.two) warning = "sizes_missing";
+    delete extra.two_sizes;
+    delete extra.price_small;
+    ({ error } = await save(extra));
+  }
   // How loud it plays is newer than the music itself. Lost, it plays at the
   // usual strength, so the admin only has to hear about one they chose.
   if ("music_volume" in extra && isMissingColumn(error, /music_volume/)) {
