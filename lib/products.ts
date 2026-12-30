@@ -1,6 +1,6 @@
 import type { DictKey } from "./i18n";
 import type { HomeNote, SeasonId } from "./seasons";
-import type { OrderItemSpec } from "./special";
+import type { OrderItemSpec, PieceSize } from "./special";
 
 /** Category codes are dynamic — admins can create new ones in the dashboard. */
 export type Category = string;
@@ -418,6 +418,10 @@ export interface Product {
   waterproofSurcharge: number;
   /** posters: buyer may upload their own artwork for printing */
   allowCustomImage: boolean;
+  /** sold large and small. `price`, or the design's own, is the large one's */
+  twoSizes?: boolean;
+  /** a small one's price, whichever the design; absent = same as large */
+  priceSmall?: number;
   /** behavior selector — see ProductKind */
   kind: ProductKind;
   /** package contents (kind === "package"); ordered */
@@ -560,11 +564,19 @@ export function lowestBasePrice(p: Product): number {
   if (p.kind === "tiered" && p.tiers.length > 0) {
     return Math.min(...p.tiers.map((t) => t.unitPrice));
   }
+  const small = smallPrice(p) ?? Infinity;
   if (p.kind === "package" && p.items.length > 0) {
-    return Math.min(...p.items.map((i) => i.price ?? p.price));
+    return Math.min(small, ...p.items.map((i) => i.price ?? p.price));
   }
-  return p.price;
+  return Math.min(small, p.price);
 }
+
+/**
+ * What a small one costs where that is a price of its own, or null. By-count and
+ * tiered products cost what the count says, in either size.
+ */
+export const smallPrice = (p: Pick<Product, "twoSizes" | "priceSmall" | "kind" | "volumePriced">) =>
+  p.twoSizes && p.kind !== "tiered" && !p.volumePriced ? (p.priceSmall ?? null) : null;
 
 /**
  * The lowest price a product can be bought at — used for "from X" display.
@@ -580,6 +592,8 @@ export function lowestPrice(p: Product): number {
 /** Whether a package/tiered product has per-variant prices (show "from"). */
 export function hasVariablePrice(p: Product): boolean {
   if (p.kind === "tiered") return p.tiers.length > 1;
+  const small = smallPrice(p);
+  if (small !== null && small !== p.price) return true;
   if (p.kind === "package") return p.items.some((i) => i.price !== null && i.price !== p.price);
   return false;
 }
@@ -756,6 +770,8 @@ export interface OrderItem {
   itemNameAr?: string;
   itemNameEn?: string;
   waterproof: boolean;
+  /** which one to make, for a product sold in two sizes */
+  size?: PieceSize;
   customImageUrl?: string;
   note?: string;
   /**

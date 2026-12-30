@@ -24,7 +24,7 @@ import {
 } from "@/lib/telegram";
 import { announceOrders } from "@/lib/push/send";
 import { translate } from "@/lib/i18n";
-import { parseSpec, requestSummary, splitSpecialItems } from "@/lib/special";
+import { DISC_LIMITS, parseSpec, requestSummary, splitSpecialItems } from "@/lib/special";
 import type { OrderStatusDb } from "@/lib/supabase/types";
 import type { Order } from "@/lib/products";
 
@@ -78,9 +78,11 @@ async function getSpecialLines(code: string): Promise<string[]> {
   try {
     const { data } = await createAdminClient()
       .from("orders")
-      .select("order_items(name_ar_snapshot, waterproof, custom_spec)")
+      .select("order_items(name_ar_snapshot, waterproof, custom_spec, note)")
       .eq("code", code)
-      .maybeSingle<{ order_items: { name_ar_snapshot: string; waterproof: boolean; custom_spec: unknown }[] }>();
+      .maybeSingle<{
+        order_items: { name_ar_snapshot: string; waterproof: boolean; custom_spec: unknown; note: string | null }[];
+      }>();
     const t = (k: Parameters<typeof translate>[0]) => translate(k, "ar");
     const { requests } = splitSpecialItems(
       (data?.order_items ?? []).map((i) => ({
@@ -89,11 +91,18 @@ async function getSpecialLines(code: string): Promise<string[]> {
         nameEn: i.name_ar_snapshot,
         lineTotal: 0,
         waterproof: i.waterproof,
+        note: i.note ?? undefined,
       })),
     );
-    return requests.map(
-      (r) => `${r.nameAr}: ${requestSummary(r, t)}${r.waterproof ? ` · ${t("badge.waterproof")}` : ""}`,
-    );
+    return requests.map((r) => {
+      // A disc is made from words alone, so its note is part of what to make.
+      const note = r.kind === "disc" ? r.note?.replace(/\s+/g, " ").slice(0, 200) : undefined;
+      return [
+        `${r.nameAr}: ${requestSummary(r, t)}`,
+        ...(r.waterproof ? [t("badge.waterproof")] : []),
+        ...(note ? [note] : []),
+      ].join(" · ");
+    });
   } catch {
     return [];
   }
@@ -153,8 +162,6 @@ const MAX_MANUAL_PRICE = 100_000_000;
 
 /* ------------------------------ Place order ---------------------------- */
 
-const discPictureSchema = z.string().url().max(500).transform(toCurrentMediaUrl).refine(isArtworkUrl, "invalid_image_url");
-
 /**
  * A special order (lib/special.ts): the admin's product, the customer's
  * designs. No price anywhere in it — place_order() prices it from
@@ -164,10 +171,17 @@ const specialDesignSchema = z.object({
   url: z.string().url().max(500).transform(toCurrentMediaUrl),
   copies: z.number().int().min(1).max(100),
   size: z.enum(["large", "small"]).optional(),
-  // A disc medal's back and disc. place_order() stores them as they come and
-  // checks only `url`, so whose pictures they are is checked here.
-  back: discPictureSchema.optional(),
-  disc: discPictureSchema.optional(),
+});
+/** A disc medal, ordered by name; the pictures only explain. It goes to
+ *  place_order() as the request's one design. */
+const discSchema = z.object({
+  title: z.string().trim().min(1).max(DISC_LIMITS.title),
+  device: z.string().trim().max(DISC_LIMITS.device),
+  pictures: z
+    .array(z.string().url().max(500).transform(toCurrentMediaUrl).refine(isArtworkUrl, "invalid_image_url"))
+    .max(DISC_LIMITS.pictures),
+  copies: z.number().int().min(1).max(100),
+  size: z.enum(["large", "small"]).optional(),
 });
 const specialSchema = z
   .object({
@@ -184,10 +198,11 @@ const specialSchema = z
       .max(20)
       .optional(),
     designs: z.array(specialDesignSchema).max(100).optional(),
+    disc: discSchema.optional(),
     /** admin-only; place_order re-checks is_admin() before honouring it */
     manualTotal: z.number().int().min(0).max(MAX_MANUAL_PRICE).nullish(),
   })
-  .refine((s) => (s.sheets?.length ?? 0) > 0 || (s.designs?.length ?? 0) > 0, "no_designs");
+  .refine((s) => (s.sheets?.length ?? 0) > 0 || (s.designs?.length ?? 0) > 0 || !!s.disc, "no_designs");
 
 const placeOrderSchema = z
   .object({
@@ -240,6 +255,7 @@ const placeOrderSchema = z
             .catch(1)
             .transform((n) => Math.min(Math.max(n, 1), MAX_LINE_QTY)),
           waterproof: z.boolean().optional().default(false),
+          size: z.enum(["large", "small"]).optional(),
           // Rehosted, not rejected — see toCurrentMediaUrl. A cart filled
           // before the move to R2 still names files on a bucket that is now
           // empty, and the shopper has no way to know that.
@@ -435,7 +451,7 @@ export async function placeOrderAction(
       special_id: s.specialId,
       waterproof: s.waterproof,
       description: s.note || null,
-      ...(s.sheets?.length ? { sheets: s.sheets } : { designs: s.designs ?? [] }),
+      ...(s.sheets?.length ? { sheets: s.sheets } : { designs: s.disc ? [s.disc] : (s.designs ?? []) }),
       ...(s.manualTotal != null ? { manual_total: s.manualTotal } : {}),
     })),
     ...v.manuals.map((m) => ({
@@ -494,6 +510,9 @@ export async function placeOrderAction(
       item_id: i.itemId ?? null,
       qty: i.qty,
       waterproof: i.waterproof,
+      // Ignored by a place_order() that doesn't know it, and by this one on a
+      // product sold in one size.
+      ...(i.size ? { size: i.size } : {}),
       custom_image_url: i.customImageUrl ?? null,
       note: i.note ?? null,
     })),
@@ -670,7 +689,7 @@ export async function placeOrderAction(
       // Sheets for stickers, pieces for the rest.
       v.specials.reduce(
         (sum, s) =>
-          sum + (s.sheets?.length || (s.designs ?? []).reduce((n, d) => n + d.copies, 0)),
+          sum + (s.sheets?.length || (s.disc ? [s.disc] : (s.designs ?? [])).reduce((n, d) => n + d.copies, 0)),
         0,
       ),
   });

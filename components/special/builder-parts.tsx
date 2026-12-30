@@ -168,7 +168,8 @@ export function SizeToggle<T extends string>({
   options,
 }: {
   label: string;
-  value: T;
+  /** null = some are one and some the other */
+  value: T | null;
   onChange: (v: T) => void;
   options: { id: T; label: string; price: string; note?: string }[];
 }) {

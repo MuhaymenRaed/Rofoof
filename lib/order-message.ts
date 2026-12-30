@@ -40,6 +40,7 @@ function itemLine(item: Order["items"][number], lang: Lang): string {
   const variant = lang === "ar" ? item.itemNameAr : item.itemNameEn;
 
   const notes: string[] = [];
+  if (item.size) notes.push(t(`special.brooch.${item.size}`));
   if (item.freeQty > 0) notes.push(`${item.freeQty} ${t("wa.free")}`);
   if (item.waterproof) notes.push(t("wa.waterproof"));
   // For a classic custom request the piece count IS its image count, the number

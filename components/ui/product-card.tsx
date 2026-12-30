@@ -73,9 +73,9 @@ export function ProductCard({
   function handleAdd(e: React.MouseEvent) {
     e.stopPropagation();
     if (soldOut) return;
-    // Packages need an item choice (and tiered products benefit from the
-    // quantity ladder) — open the quick view instead of blind-adding.
-    if (isPackage || isTiered) {
+    // Packages need an item choice, two sizes a size (and tiered products benefit
+    // from the quantity ladder) — open the quick view instead of blind-adding.
+    if (isPackage || isTiered || product?.twoSizes) {
       openQuickView(productId);
       return;
     }

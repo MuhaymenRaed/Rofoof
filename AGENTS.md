@@ -175,10 +175,16 @@ the order lines. Count and add up in SQL (`shop_report()`,
 - **Special orders have no built-in products.** All of them are rows of
   `special_products`, and `sizes` says whether one comes in large, small or both:
   never assume two.
-- **A disc medal has up to three pictures**: `url` is its front, `back` its back,
-  and `disc` is optional. `place_order()` checks only `url`, so whose pictures the
-  other two are is checked by the app, going in and coming out (`isArtworkUrl()`).
-  Medals ordered before that have one, and are shown like any other design.
+- **A disc is ordered by name** (`components/special/disc-form.tsx`): `title`,
+  `device` ("" = the shop chooses) and up to six `pictures`, which only explain the
+  order. An order can have none, so never decide by its pictures whether to show it.
+  Discs ordered before that have a `url` and no `title`, and are shown like any
+  other design.
+- **A shop product can be sold large and small** (`products.two_sizes`), from one
+  stock. `price`, or the design's own, is the large one's; `price_small` is one
+  design's whichever it is, and empty means the same. A line without a size is
+  large. The size is part of `cartLineKey()`, and an order line keeps it in
+  `custom_spec.size`, so a `custom_spec` alone doesn't make a special order.
 - **A sticker sheet is drawn in two places** with the same measures: on screen by
   `SheetPreview` (`components/special/pieces.tsx`), as a PNG by
   `lib/sheet-png.ts`. Change them together.

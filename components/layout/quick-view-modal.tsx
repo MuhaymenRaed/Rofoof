@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useStore } from "@/components/providers/store-provider";
+import { MAX_LINE_QTY, useStore } from "@/components/providers/store-provider";
 import { useAuth } from "@/components/providers/auth-provider";
 import {
   X,
@@ -16,6 +16,7 @@ import {
 } from "@/components/icons";
 import { ProductPhotos } from "@/components/layout/product-photos";
 import { ProductSound } from "@/components/layout/product-sound";
+import { NO_PICKS, SizeCounts, SizeForAll, SIZES, type Picks } from "@/components/layout/size-picks";
 import { QtyStepper } from "@/components/ui/qty-stepper";
 import { PriceLadder } from "@/components/ui/price-ladder";
 import { Lightbox } from "@/components/ui/lightbox";
@@ -26,24 +27,28 @@ import {
   isSoldOut,
   itemInStock,
   stockCeilingFor,
-  tierUnitPrice,
   type PriceTier,
   type Product,
+  type ProductItem,
 } from "@/lib/products";
 import {
   bundleOfferFor,
   discountView,
-  freeUnitsFor,
   linePricing,
+  listUnit,
   liveFlashOffer,
-  unitPriceFor,
   volumeUnitPrice,
 } from "@/lib/pricing";
 import { toWebpVariants, MAX_UPLOAD_BYTES, MAX_DIMENSION } from "@/lib/webp";
 import { uploadImagePair } from "@/lib/upload-image";
 import type { DictKey } from "@/lib/i18n";
+import type { PieceSize } from "@/lib/special";
 
 type CSSVars = React.CSSProperties & Record<string, string>;
+
+/** What a product that isn't a package is picked under: it is its only thing. */
+const ITSELF = "";
+const countOf = (p: Picks) => p.large + p.small;
 
 /** Room for the picture beside the details rather than above them: Tailwind's `md`. */
 const WIDE = "(min-width: 48rem)";
@@ -98,18 +103,25 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
   const isPackage = product.kind === "package" && product.items.length > 0;
   const isTiered = product.kind === "tiered" && product.tiers.length > 0;
 
-  // Standard/tiered use a single quantity; a package keeps a per-item quantity
-  // map so the buyer can pick several distinct designs from the one package.
-  const [qty, setQty] = useState(1);
+  /** sold large and small: each is counted by itself */
+  const twoSizes = product.twoSizes === true;
   // Open on the first design that can actually be bought, not simply the first
   // one: preselecting something sold out would put the modal in a state the
   // shopper can't check out from and can't see the cause of.
   const firstAvailable = isPackage
     ? (product.items.find(itemInStock) ?? product.items[0])
     : undefined;
-  const [selections, setSelections] = useState<Record<string, number>>(
-    firstAvailable && itemInStock(firstAvailable) ? { [firstAvailable.id]: 1 } : {},
+  // How many of what: by design in a package, so several can be picked from the
+  // one window, or of the product ITSELF.
+  const [selections, setSelections] = useState<Record<string, Picks>>(() =>
+    !isPackage
+      ? { [ITSELF]: { large: 1, small: 0 } }
+      : firstAvailable && itemInStock(firstAvailable)
+        ? { [firstAvailable.id]: { large: 1, small: 0 } }
+        : {},
   );
+  /** the size a design is picked in */
+  const [newSize, setNewSize] = useState<PieceSize>("large");
   const [previewId, setPreviewId] = useState<string | null>(firstAvailable?.id ?? null);
   const [note, setNote] = useState("");
   const [added, setAdded] = useState(false);
@@ -137,12 +149,12 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
   /** headline discount — the same number the product's card advertises */
   const sale = discountView(product, offers, now);
 
-  // Package: price/quantity summed across every chosen item.
+  const picksOf = (id: string) => selections[id] ?? NO_PICKS;
+  // Price/quantity summed across everything chosen.
   // Volume-priced products share ONE by-count ladder: the unit price falls as
   // more designs are picked, so resolve the count first, then the tier price.
-  const selectedCount = isPackage
-    ? product.items.reduce((s, it) => s + (selections[it.id] ?? 0), 0)
-    : qty;
+  const things: (ProductItem | null)[] = isPackage ? product.items : [null];
+  const selectedCount = things.reduce((s, it) => s + countOf(picksOf(it?.id ?? ITSELF)), 0);
   /**
    * Pieces already in the cart that count toward the shared by-count ladder.
    *
@@ -182,40 +194,23 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
   const waterproofOffered = Boolean(product.waterproof) && siteSettings.waterproofProductsActive;
   const waterproofOn = waterproof && waterproofOffered;
 
-  const packageLines = isPackage
-    ? product.items
-        .filter((it) => (selections[it.id] ?? 0) > 0)
-        .map((it) => {
-          const q = selections[it.id] ?? 0;
-          const p = linePricing(
-            product,
-            q,
-            { item: it, waterproof: waterproofOn, volumeUnit },
-            offers,
-            now,
-          );
-          const baseUnit =
-            (volumeUnit ?? it.price ?? product.price) +
-            (waterproofOn ? product.waterproofSurcharge : 0);
-          return { item: it, qty: q, ...p, baseTotal: baseUnit * Math.max(q - p.free, 0) };
-        })
-    : [];
-  const packageCount = packageLines.reduce((s, l) => s + l.qty, 0);
-  const packageTotal = packageLines.reduce((s, l) => s + l.total, 0);
-  const packageBase = packageLines.reduce((s, l) => s + l.baseTotal, 0);
-  const packageFree = packageLines.reduce((s, l) => s + l.free, 0);
-
-  // Standard/tiered pricing.
-  const unit = unitPriceFor(product, qty, { waterproof: waterproofOn, volumeUnit }, offers, now);
-  const free = freeUnitsFor(product, qty, offers);
-  const lineTotal = unit * Math.max(qty - free, 0);
-  const stdBaseUnit =
-    (product.kind === "tiered" ? tierUnitPrice(product, qty) : product.price) +
-    (waterproofOn ? product.waterproofSurcharge : 0);
-
-  const displayTotal = isPackage ? packageTotal : lineTotal;
-  const displayBase = isPackage ? packageBase : stdBaseUnit * Math.max(qty - free, 0);
-  const displayFree = isPackage ? packageFree : free;
+  /** What goes in the cart: one line per design and size. */
+  const lines = things.flatMap((item) =>
+    SIZES.filter((size) => picksOf(item?.id ?? ITSELF)[size] > 0).map((size) => {
+      const q = picksOf(item?.id ?? ITSELF)[size];
+      const p = linePricing(product, q, { item, waterproof: waterproofOn, size, volumeUnit }, offers, now);
+      const baseUnit =
+        // A package's designs show the ladder's price as theirs; a product by
+        // itself shows its own, with the ladder's as the better one.
+        ((isPackage ? volumeUnit : undefined) ?? listUnit(product, q, { item, size })) +
+        (waterproofOn ? product.waterproofSurcharge : 0);
+      return { item, size, qty: q, ...p, baseTotal: baseUnit * Math.max(q - p.free, 0) };
+    }),
+  );
+  const sum = (of: "total" | "baseTotal" | "free") => lines.reduce((s, l) => s + l[of], 0);
+  const displayTotal = sum("total");
+  const displayBase = sum("baseTotal");
+  const displayFree = sum("free");
   const showStruck = displayBase > displayTotal;
   // What this exact selection saves — waterproof and every other add-on are
   // already inside both figures, so the percentage is off what's really paid.
@@ -225,7 +220,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
   // stock reaches zero and nothing in this app can clear it, so a restocked
   // product stayed unbuyable with its new count showing on it. See isSoldOut().
   const soldOut = isSoldOut(product);
-  const canAdd = !soldOut && (isPackage ? packageCount > 0 : true);
+  const canAdd = !soldOut && selectedCount > 0;
 
   /**
    * The one ladder that actually sets this product's unit price.
@@ -245,7 +240,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
     product.volumePriced && volumeTiers.length > 0
       ? { rungs: volumeTiers, count: ladderCount, pooled: true }
       : isTiered
-        ? { rungs: product.tiers, count: qty, pooled: false }
+        ? { rungs: product.tiers, count: Math.max(...SIZES.map((s) => picksOf(ITSELF)[s])), pooled: false }
         : null;
 
   // The pictures to look through: a package's designs, or the product's own. In a
@@ -269,19 +264,42 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
     />
   );
 
-  function setItemQty(itemId: string, next: number) {
-    // The picker is a toggle now, so this only ever gets 0 or 1 — but the cap
-    // stays, because nothing should be able to put more into the selection than
-    // the shop has, whatever ends up calling this.
-    const ceiling = stockCeilingFor(product, itemId) ?? 99;
+  /** The most there can be of one thing, both sizes together. */
+  const ceilingOf = (id: string) => stockCeilingFor(product, id || undefined) ?? MAX_LINE_QTY;
+
+  function setPicks(id: string, next: Picks) {
+    // Every way of counting stops at the stock by itself; the cap is here too,
+    // because nothing should put more in the selection than the shop has.
+    const large = Math.min(ceilingOf(id), next.large);
+    const small = Math.min(ceilingOf(id) - large, next.small);
     setSelections((prev) => {
       const copy = { ...prev };
-      if (next <= 0) delete copy[itemId];
-      else copy[itemId] = Math.min(ceiling, next);
+      if (large + small <= 0 && id !== ITSELF) delete copy[id];
+      else copy[id] = { large, small };
       return copy;
     });
-    if (next > 0) setPreviewId(itemId);
+    if (id !== ITSELF && large + small > 0) setPreviewId(id);
   }
+
+  /** Everything picked becomes this size, and so does whatever is picked next. */
+  function sizeAll(size: PieceSize) {
+    setNewSize(size);
+    setSelections((prev) =>
+      Object.fromEntries(Object.entries(prev).map(([id, p]) => [id, { ...NO_PICKS, [size]: countOf(p) }])),
+    );
+  }
+
+  const picked = product.items.filter((it) => countOf(picksOf(it.id)) > 0);
+  /** The one size everything is, or null when some are large and some small. */
+  const oneSize =
+    SIZES.find((s) => picked.every((it) => picksOf(it.id)[s] === countOf(picksOf(it.id))) && (picked.length > 0 || s === newSize)) ?? null;
+  /** What one costs in a size, before any discount: "from" where designs differ. */
+  const priceIn = (size: PieceSize) => {
+    const each = things.map((item) => volumeUnit ?? listUnit(product, 1, { item, size }));
+    const from = Math.min(...each);
+    return `${from < Math.max(...each) ? `${t("product.from")} ` : ""}${formatPrice(from, lang)}`;
+  };
+  const sizePrices = { large: priceIn("large"), small: priceIn("small") };
 
   async function pickCustom(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -321,16 +339,22 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
     const wp = waterproofOn ? true : undefined;
     const trimmedNote = note.trim() || undefined;
 
-    if (isPackage) {
-      for (const line of packageLines) {
-        addToCart(product.id, line.qty, { itemId: line.item.id, waterproof: wp, note: trimmedNote });
-      }
-    } else {
-      addToCart(product.id, qty, { waterproof: wp, note: trimmedNote });
+    for (const line of lines) {
+      addToCart(product.id, line.qty, {
+        itemId: line.item?.id,
+        waterproof: wp,
+        size: twoSizes ? line.size : undefined,
+        note: trimmedNote,
+      });
     }
     // A custom-artwork upload is always its own distinct line.
     if (customUrl) {
-      addToCart(product.id, 1, { customImageUrl: customUrl, waterproof: wp, note: trimmedNote });
+      addToCart(product.id, 1, {
+        customImageUrl: customUrl,
+        waterproof: wp,
+        size: twoSizes ? newSize : undefined,
+        note: trimmedNote,
+      });
     }
 
     setAdded(true);
@@ -463,23 +487,29 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
           </div>
         )}
 
-        {/* Package: choose one or more designs, each with its own quantity */}
+        {/* Two sizes: one for everything, before the designs it is for. */}
+        {isPackage && twoSizes && (
+          <div className="mt-4">
+            <SizeForAll value={oneSize} onChange={sizeAll} prices={sizePrices} />
+          </div>
+        )}
+
+        {/* Package: choose one or more designs */}
         {isPackage && (
           <div className="mt-4">
             <p className="mb-2 flex items-center justify-between text-xs font-bold text-ink-2">
               {t("product.chooseItems")}
               <span className="font-semibold text-ink-3">
-                {packageCount} {t("cart.pieces")}
+                {selectedCount} {t("cart.pieces")}
               </span>
             </p>
             <div className="grid grid-cols-4 gap-2">
               {product.items.map((it) => {
-                const q = selections[it.id] ?? 0;
-                const on = q > 0;
+                const on = countOf(picksOf(it.id)) > 0;
                 const itemName = lang === "ar" ? it.nameAr : it.nameEn;
                 // Volume-priced: every design costs the current tier price,
                 // which drops as the buyer picks more.
-                const itemPrice = volumeUnit ?? it.price ?? product.price;
+                const itemPrice = volumeUnit ?? listUnit(product, 1, { item: it, size: newSize });
                 const out = !itemInStock(it);
                 return (
                   <div
@@ -490,7 +520,7 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                   >
                     <button
                       type="button"
-                      onClick={() => setItemQty(it.id, on ? 0 : 1)}
+                      onClick={() => setPicks(it.id, on ? NO_PICKS : { ...NO_PICKS, [newSize]: 1 })}
                       onMouseEnter={() => setPreviewId(it.id)}
                       aria-label={itemName || name}
                       aria-pressed={on}
@@ -551,15 +581,46 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                       </span>
                       {/* No stepper here. Picking designs and counting them are
                           two different jobs, and a pair of 16px buttons under a
-                          thumbnail is a poor place to do the second one — the
-                          cart has room for it and is where quantities are
-                          reviewed anyway. The tile is now purely "do I want
-                          this design", answered by tapping it. */}
+                          thumbnail is a poor place to do the second one. The
+                          tile is purely "do I want this design", answered by
+                          tapping it; they are counted in the cart, or below
+                          where there is a size to choose too. */}
                     </div>
                   </div>
                 );
               })}
             </div>
+            {twoSizes && picked.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-2 text-xs font-bold text-ink-2">{t("product.sizeEach")}</p>
+                <ul className="divide-y divide-line-2 rounded-2xl border border-line-2 px-2.5">
+                  {picked.map((it) => (
+                    <li key={it.id} className="py-2.5">
+                      <SizeCounts
+                        image={it.imageUrl}
+                        name={(lang === "ar" ? it.nameAr : it.nameEn) || name}
+                        picks={picksOf(it.id)}
+                        max={ceilingOf(it.id)}
+                        onChange={(next) => setPicks(it.id, next)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* The same for a product by itself, in place of the one count below. */}
+        {!isPackage && twoSizes && (
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-bold text-ink-2">{t("product.sizeEach")}</p>
+            <SizeCounts
+              picks={picksOf(ITSELF)}
+              max={ceilingOf(ITSELF)}
+              prices={sizePrices}
+              onChange={(next) => setPicks(ITSELF, next)}
+            />
           </div>
         )}
 
@@ -715,14 +776,13 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
               <Heart size={20} filled={wished} />
             </button>
 
-            {/* Standard/tiered keep a single quantity stepper; packages use the
-                per-item controls in the grid above. */}
-            {/* One-photo product: its own count is the ceiling. */}
-            {!isPackage && (
+            {/* One thing in one size has a single count; anything else is
+                counted above. Its own stock is the ceiling. */}
+            {!isPackage && !twoSizes && (
               <QtyStepper
-                value={qty}
-                onChange={(q) => setQty(Math.max(1, q))}
-                max={stockCeilingFor(product) ?? undefined}
+                value={picksOf(ITSELF).large}
+                onChange={(q) => setPicks(ITSELF, { large: Math.max(1, q), small: 0 })}
+                max={ceilingOf(ITSELF)}
               />
             )}
 

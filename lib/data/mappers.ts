@@ -1,6 +1,6 @@
 import "server-only";
 import { coverImageOf } from "@/lib/products";
-import { parseSpec } from "@/lib/special";
+import { lineSize, parseSpec } from "@/lib/special";
 import type {
   Product,
   ProductItem,
@@ -51,8 +51,11 @@ const PUBLIC_COLUMNS =
   "color, category_code, badge, waterproof, waterproof_surcharge, allow_custom_image, kind, " +
   "sold_out, is_active, stock, discount_percent, discount_fixed, volume_priced, is_featured, " +
   "sort_order, created_at, description_ar, description_en, tags";
-/** Newest first: the strength of a product's music came with docs/00-RUN-THIS.sql. */
-const PUBLIC_SELECTS = [`${PUBLIC_COLUMNS}, music_volume`, PUBLIC_COLUMNS].map((columns) =>
+/** Newest first: the two sizes came with docs/00-RUN-THIS.sql. */
+const PUBLIC_SELECTS = [
+  `${PUBLIC_COLUMNS}, music_volume, two_sizes, price_small`,
+  `${PUBLIC_COLUMNS}, music_volume`,
+].map((columns) =>
   productSelect(`${ITEM_COLUMNS}, stock`, columns),
 );
 
@@ -155,6 +158,9 @@ export function mapProduct(row: ProductRowWithFandoms): Product {
           ...(row.music_volume ? { musicVolume: row.music_volume } : {}),
         }
       : {}),
+    ...(row.two_sizes
+      ? { twoSizes: true, ...(row.price_small != null ? { priceSmall: row.price_small } : {}) }
+      : {}),
     color: row.color,
     category: (categories[0] ?? row.category_code) as Category,
     categories,
@@ -255,6 +261,7 @@ export function mapOrder(row: OrderRowWithItems): Order {
       nameEn: i.name_en_snapshot,
       itemNameAr: i.item_name_ar ?? undefined,
       itemNameEn: i.item_name_en ?? undefined,
+      size: i.product_id ? lineSize(i.custom_spec) : undefined,
       waterproof: i.waterproof ?? false,
       customImageUrl: i.custom_image_url ?? undefined,
       note: i.note ?? undefined,

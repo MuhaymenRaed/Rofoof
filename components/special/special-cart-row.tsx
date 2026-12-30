@@ -4,6 +4,7 @@ import { useCatalog, useStoreActions } from "@/components/providers/store-provid
 import { RetryImage } from "@/components/ui/retry-image";
 import { ExpandableNote } from "@/components/ui/expandable-note";
 import { CUSTOM_TYPE_ICON, Droplet, Tag, Trash } from "@/components/icons";
+import { deviceLabel } from "@/lib/disc-devices";
 import { formatPrice } from "@/lib/format";
 import { CUSTOM_ORDER_COLOR, MANUAL_ORDER_COLOR } from "@/lib/products";
 import { KIND_KEY, specialLineSummary, specialLineTotal, type SpecialCartLine } from "@/lib/special";
@@ -14,7 +15,10 @@ export function SpecialCartRow({ line }: { line: SpecialCartLine }) {
   const { removeSpecialOrder } = useStoreActions();
   const product = getSpecial(line.specialId);
   const Icon = CUSTOM_TYPE_ICON[line.kind];
-  const designs = line.sheets ? new Set(line.sheets.flatMap((s) => s.designs.map((d) => d.url))).size : (line.designs?.length ?? 0);
+  const { disc } = line;
+  const pictures = line.sheets
+    ? new Set(line.sheets.flatMap((s) => s.designs.map((d) => d.url))).size
+    : (disc?.pictures ?? line.designs ?? []).length;
   const priced = line.manualTotal != null;
 
   return (
@@ -26,10 +30,16 @@ export function SpecialCartRow({ line }: { line: SpecialCartLine }) {
       }}
     >
       <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-surface-2">
-        <RetryImage src={line.cover} alt="" fill sizes="64px" className="object-cover" />
-        {designs > 1 && (
+        {line.cover ? (
+          <RetryImage src={line.cover} alt="" fill sizes="64px" className="object-cover" />
+        ) : (
+          <span className="absolute inset-0 grid place-items-center" style={{ color: CUSTOM_ORDER_COLOR }}>
+            <Icon size={26} />
+          </span>
+        )}
+        {pictures > 1 && (
           <span dir="ltr" className="absolute inset-x-0 bottom-0 bg-black/60 py-0.5 text-center text-[9px] font-bold text-white">
-            +{designs - 1}
+            +{pictures - 1}
           </span>
         )}
       </div>
@@ -37,14 +47,16 @@ export function SpecialCartRow({ line }: { line: SpecialCartLine }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="line-clamp-1 text-[13px] font-bold text-ink">
-              {lang === "ar" ? line.nameAr : line.nameEn || line.nameAr}
+            {/* A disc goes by the game's name: two of them are told apart by it. */}
+            <h3 className={`${disc ? "line-clamp-2" : "line-clamp-1"} text-[13px] font-bold text-ink`}>
+              {disc ? <bdi>{disc.title}</bdi> : lang === "ar" ? line.nameAr : line.nameEn || line.nameAr}
             </h3>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 text-[10px] font-bold" style={{ color: CUSTOM_ORDER_COLOR }}>
                 <Icon size={11} />
                 {t(KIND_KEY[line.kind])}
               </span>
+              {disc && <bdi className="text-[10px] font-semibold text-ink-2">{deviceLabel(disc.device, t)}</bdi>}
               <span className="text-[10px] font-semibold text-ink-3">{specialLineSummary(line, t, product)}</span>
               {line.waterproof && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-500/12 px-1.5 py-0.5 text-[9px] font-bold text-sky-600">
