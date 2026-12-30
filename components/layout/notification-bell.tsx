@@ -76,8 +76,10 @@ export function NotificationBell() {
   // From public/sw.js: a notification arrived while the shop is on screen, or
   // one was tapped. It waits for the answer on the port that comes with it.
   useEffect(() => {
+    // Instagram's browser on an iPhone has none. Asked with `in`, because the
+    // build takes `if (!navigator.serviceWorker)` for never true and drops it.
+    if (!("serviceWorker" in navigator)) return;
     const worker = navigator.serviceWorker;
-    if (!worker) return;
     const onMessage = (e: MessageEvent<{ type?: string; path?: string }>) => {
       const { type, path } = e.data ?? {};
       if (type === "rofoof:push") {
