@@ -521,7 +521,10 @@ function Content({ product, onClose }: { product: Product; onClose: () => void }
                 return (
                   <div
                     key={it.id}
-                    onMouseEnter={() => setPreviewId(it.id)}
+                    /* Only a real mouse. An iPhone says "the mouse is over it"
+                       at the start of a tap too, and when that changes the page
+                       it takes the tap for a look and never clicks. */
+                    onPointerEnter={(e) => e.pointerType === "mouse" && setPreviewId(it.id)}
                     className={`relative overflow-hidden rounded-xl border-2 transition ${
                       out ? "border-line-2 opacity-55 grayscale" : on ? "border-brand" : "border-line-2"
                     }`}
